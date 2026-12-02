@@ -1291,7 +1291,7 @@
         "name": "jvagent/handoff_action",
         "archetype": "HandoffAction",
         "tracked_directory_files": 4,
-        "tracked_directory_digest": "sha256:0514274e3bc852c9b17d03de09adb00c0fcef0c461b29c5f173b3227c2d92050"
+        "tracked_directory_digest": "sha256:0f732cfcf159e98744f05cb505a037a11e1d8d34f78ae2b131a77f7109022d54"
       },
       {
         "path": "jvagent/action/interview/info.yaml",

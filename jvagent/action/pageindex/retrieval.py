@@ -375,18 +375,23 @@ async def _search_via_tree_search(
     if doc_name:
         root = await get_document_root(doc_name, collection_name=collection_name)
         roots = [root] if root else []
-    elif candidates:
-        top_docs = _top_doc_names(candidates, max_docs)
-        root_tasks = [
-            get_document_root(dn, collection_name=collection_name) for dn in top_docs
-        ]
-        roots = [r for r in await asyncio.gather(*root_tasks) if r]
     else:
-        roots = await get_document_roots(
+        all_roots = await get_document_roots(
             collection_name=collection_name,
             metadata_filter=metadata_filter,
         )
-        roots = roots[:max_docs]
+        if candidates and len(all_roots) > max_docs:
+            # Large corpus: let the lexical index narrow the tree budget.
+            top_docs = _top_doc_names(candidates, max_docs)
+            root_tasks = [
+                get_document_root(dn, collection_name=collection_name)
+                for dn in top_docs
+            ]
+            roots = [r for r in await asyncio.gather(*root_tasks) if r]
+        else:
+            # Small corpus (at most the tree budget): never drop a document
+            # the lexical ranking missed. The LLM tree pass filters nodes.
+            roots = all_roots[:max_docs]
 
     roots = _filter_roots_by_metadata(roots, metadata_filter)
 
