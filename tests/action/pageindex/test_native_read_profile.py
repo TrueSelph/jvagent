@@ -97,3 +97,37 @@ async def test_native_tree_failure_never_calls_legacy_provider_or_search_fallbac
     legacy.assert_not_called()
     direct.assert_not_called()
     counter.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_tree_search_keeps_all_docs_when_corpus_within_budget(monkeypatch):
+    """A small corpus must not lose a document the lexical ranking missed."""
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from jvagent.action.pageindex import retrieval
+
+    doc_a = SimpleNamespace(doc_name="A")
+    doc_b = SimpleNamespace(doc_name="B")
+    monkeypatch.setattr(
+        retrieval,
+        "_lexical_candidates",
+        AsyncMock(return_value=[{"node_id": "a1", "doc_name": "A", "score": 1.0}]),
+    )
+    monkeypatch.setattr(
+        retrieval, "get_document_roots", AsyncMock(return_value=[doc_a, doc_b])
+    )
+    graph_to_tree = AsyncMock(
+        return_value=[{"node_id": "n1", "title": "t", "summary": "s"}]
+    )
+    monkeypatch.setattr(retrieval, "_graph_to_tree", graph_to_tree)
+    monkeypatch.setattr(retrieval, "_search_via_direct", AsyncMock(return_value=[]))
+
+    async def fake_complete(prompt: str) -> str:
+        return '{"thinking": "x", "node_list": []}'
+
+    await retrieval._search_via_tree_search(
+        object(), "check-in", None, 10, complete=fake_complete
+    )
+
+    assert graph_to_tree.await_count == 2

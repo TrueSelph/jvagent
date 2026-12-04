@@ -90,6 +90,30 @@ def _normalise(text: str) -> str:
     return re.sub(r"\s+", " ", (text or "")).lower()
 
 
+# The loop records its own retry/guard instructions as observations. They are
+# not evidence: a ``(guard)`` note quotes the exact claim it just rejected, so
+# re-checking an answer against a corpus that still contains it would "verify"
+# the claim the guard refused. ``(parse)``/``(truncated)`` are the other
+# loop-authored retry notes and carry no ground truth either.
+INTERNAL_LOOP_TOOLS = ("(guard)", "(parse)", "(truncated)")
+
+
+def grounding_observations(observations: Any) -> list:
+    """Observations that may be used as grounding evidence.
+
+    Drops only the loop's own notes (``INTERNAL_LOOP_TOOLS``). Other
+    parenthesized rows are server-prep markers that can carry real data the
+    answer may legitimately restate, so they stay in the corpus.
+    """
+    return [
+        obs
+        for obs in observations or ()
+        if not (
+            isinstance(obs, dict) and str(obs.get("tool") or "") in INTERNAL_LOOP_TOOLS
+        )
+    ]
+
+
 def unsupported_specifics(text: str, corpus: str) -> str:
     """The first concrete specific in *text* that appears nowhere in *corpus*.
 
@@ -226,12 +250,25 @@ def salvage_partial_answer(observations: Any) -> str:
     return ""
 
 
+def _guard_missing_handoff_sentence(text: str, context: dict) -> str:
+    """A hand-off turn must say the request is with sales."""
+    if not context.get("handoff_required"):
+        return ""
+    if "sales team" in (text or "").casefold():
+        return ""
+    return (
+        "This turn completes a hand-off: state in one sentence that the request "
+        "is with the sales team, then the rest of the reply."
+    )
+
+
 def register_orchestrator_guard_detectors() -> None:
     """Register the loop's guard detectors with the parameter subsystem."""
     from jvagent.action.parameters import register_guard_detector
 
     register_guard_detector("unsupported_source_claim", _guard_unsupported_source_claim)
     register_guard_detector("unsupported_specifics", _guard_unsupported_specifics)
+    register_guard_detector("missing_handoff_sentence", _guard_missing_handoff_sentence)
 
 
 register_orchestrator_guard_detectors()

@@ -61,7 +61,8 @@ _register_orchestrator_vocabulary()
 HANDOFF_INTRO = "Let me sort that out with our team."
 
 TRANSFER_CLOSE = (
-    "I've passed it to the team and a staff member will reach out to you shortly."
+    "I've passed it to our team with everything you've told me, so you won't "
+    "need to repeat it. A staff member will reach out shortly."
 )
 
 CONSULT_CLOSE = "I'll get back to you as soon as they respond."
@@ -783,8 +784,8 @@ def _handoff_contact_ask(mode: str, customer_contact_kind: str) -> str:
     if mode == "consult":
         return f"I'll need {need} so I can get back to you. {question}"
     return (
-        f"To pass this to our team, I need {need} so a staff member can follow up. "
-        f"{question}"
+        "I'll pass it to our team with everything you've told me, so you "
+        f"won't need to repeat it. {question}"
     )
 
 
@@ -824,7 +825,7 @@ def _missing_contact_handoff_result(
     user_line = _compose_handoff_relay(
         mode,
         customer_contact_kind,
-        include_intro=True,
+        include_intro=(mode != "transfer"),
         include_contact_ask=True,
         include_close=False,
         intro=intro,
@@ -842,7 +843,10 @@ def _missing_contact_handoff_result(
     return ToolResult(
         content=(
             "Tell the user this in your own short, natural wording — do not add "
-            "the staff summary:\n"
+            "the staff summary. If the person is reporting a problem with a "
+            "service they received, open with a brief apology. For a neutral "
+            "authority request such as a contract, payment or availability "
+            "question, do not apologise.\n"
             f"{user_line}\n\n"
             "INTERNAL (do not say to the user): After they reply, call "
             f"{tool_name} again with the same message and contact set to their "
