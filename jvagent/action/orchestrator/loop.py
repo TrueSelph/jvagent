@@ -21,6 +21,9 @@ from jvagent.action.orchestrator.constants import (
     is_untrusted_directive_source,
 )
 from jvagent.action.orchestrator.loop_helpers import (
+    grounding_observations as _grounding_observations,
+)
+from jvagent.action.orchestrator.loop_helpers import (
     salvage_partial_answer as _salvage_partial_answer,
 )
 from jvagent.action.orchestrator.loop_helpers import text_candidate as _text_candidate
@@ -179,6 +182,7 @@ class OrchestratorLoopMixin:
         corpus: str = "",
         visitor=None,
         handoff_required: bool = False,
+        guard_keys: Optional[Tuple[str, ...]] = None,
     ):
         """Guard observation from any ``enforcement: guard`` parameter in force.
 
@@ -187,6 +191,12 @@ class OrchestratorLoopMixin:
         object that names the detectors proving it. Previously the loop carried
         hardcoded flags beside the rule, so editing the parameter changed the
         prompt and nothing else.
+
+        *guard_keys* limits the check to those parameter keys. The normal final
+        and reply egress call this with no filter and a deflection budget. The
+        post-hard-stop partial-compose calls it ground-only, because that path
+        has no retry: a rule the turn never had a chance to satisfy must not
+        turn an otherwise usable answer into a generic stop.
         """
         from jvagent.action.parameters import (
             ENFORCEMENT_GUARD,
@@ -201,6 +211,8 @@ class OrchestratorLoopMixin:
             "handoff_required": bool(handoff_required),
         }
         for param in parameters_with_enforcement(pool, ENFORCEMENT_GUARD):
+            if guard_keys is not None and str(param.get("key") or "") not in guard_keys:
+                continue
             for detector in detectors_for(param, ENFORCEMENT_GUARD):
                 try:
                     violation = detector(text, context)
@@ -1832,7 +1844,25 @@ class OrchestratorLoopMixin:
     async def _finalize_partial_observations(
         self, visitor: "InteractWalker", state: TurnState
     ) -> None:
-        """Compose one answer from work gathered before the turn's hard stop."""
+        """Compose one answer from work gathered before the turn's hard stop.
+
+        The composed answer is grounded again before it is delivered. The tick
+        that stalled was already guarded, and its ``(guard)`` observation (which
+        quotes the rejected claim) is now in the corpus — a naive re-check would
+        treat that claim as verified. Only the loop's own retry notes are
+        excluded from the corpus, so the check still sees what a real tool
+        result or the conversation can support while server-prep rows that carry
+        data stay in.
+
+        This path has no deflection budget, so the re-check is scoped to the
+        grounding rule (``grounding.verified_claims``). A rule the turn never
+        had a chance to satisfy — a missing hand-off sentence, say — must not
+        replace a usable answer with the generic stop.
+
+        When ``grounding_max_deflections`` is ``0`` (the documented disable
+        switch), this re-check is skipped and the composed answer is delivered
+        as before.
+        """
         decision = await self._run_model(
             visitor,
             state.utterance,
@@ -1851,11 +1881,31 @@ class OrchestratorLoopMixin:
         # already gathered work.
         if not answer:
             answer = _salvage_partial_answer(state.observations)
-        if answer:
-            await self._maybe_emit_final(visitor, answer)
-            state.ended_via = f"{state.ended_via}_finalized"
-        else:
+        if not answer:
             await self._notify_unanswered_stop(visitor, state)
+            return
+        if int(self.grounding_max_deflections) > 0:
+            nudge = self._grounding_deflection(
+                answer,
+                state.substantive_tool_calls,
+                self._grounding_corpus(
+                    state.utterance,
+                    state.history,
+                    _grounding_observations(state.observations),
+                    str(get_prompt_cache().get("session_context") or ""),
+                    str(get_prompt_cache().get("identity") or ""),
+                ),
+                visitor,
+                guard_keys=("grounding.verified_claims",),
+            )
+            if nudge is not None:
+                # The hard stop left nothing a grounding guard accepts. Deliver
+                # the honest stop instead of re-shipping the rejected claim.
+                state.observations.append(nudge)
+                await self._notify_unanswered_stop(visitor, state)
+                return
+        await self._maybe_emit_final(visitor, answer)
+        state.ended_via = f"{state.ended_via}_finalized"
 
     async def _notify_unanswered_stop(
         self, visitor: "InteractWalker", state: TurnState

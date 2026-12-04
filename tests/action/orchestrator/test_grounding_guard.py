@@ -232,6 +232,28 @@ def test_guard_wires_specifics_into_the_loop():
     )
 
 
+def test_guard_keys_scope_the_recheck_to_grounding():
+    """The post-hard-stop re-check is grounding-only.
+
+    That path has no deflection budget, so a missing hand-off sentence must not
+    replace a usable answer with the generic stop. The normal final/reply egress
+    still applies every guard, because it can deflect and retry.
+    """
+    ex = _orchestrator()
+    answer = "The workshop was about marketing."
+    assert ex._grounding_deflection(answer, 0, "", handoff_required=True) is not None
+    assert (
+        ex._grounding_deflection(
+            answer,
+            0,
+            "",
+            handoff_required=True,
+            guard_keys=("grounding.verified_claims",),
+        )
+        is None
+    )
+
+
 def test_corpus_includes_history_and_observations():
     ex = _orchestrator()
     corpus = ex._grounding_corpus(

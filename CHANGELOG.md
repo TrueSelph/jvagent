@@ -42,6 +42,23 @@ and this project adheres to [PEP 440](https://peps.python.org/pep-0440/) /
 
 ### Fixed
 
+- **The hard-stop partial-compose no longer re-ships a claim the grounding
+  guard rejected.** When a turn stalls or exhausts its budget mid-task, the
+  one-shot finalize answer is now re-grounded before delivery instead of being
+  sent unconditionally. The loop's own retry notes (`(guard)`, `(parse)`,
+  `(truncated)`) are excluded from the grounding corpus — a `(guard)` note
+  quotes the rejected claim, so leaving it in would "verify" what the guard just
+  refused. Other parenthesized server-prep rows (`(task-resume)`,
+  `(proactive-task)`, `(skill-session)`) still count, because they can carry real
+  data the answer may legitimately restate. The re-check is scoped to
+  `grounding.verified_claims`; that path has no deflection budget, so an
+  unrelated guard (a missing hand-off sentence, say) must not replace a usable
+  answer with the generic stop. The re-check honors the existing
+  `grounding_max_deflections: 0` disable switch, so agents that opted out of
+  grounding enforcement (e.g. GDF) keep their prior behavior. If the composed
+  answer still fails grounding, the user gets the honest "couldn't complete"
+  notice. Normal final/reply egress is unchanged and still applies every guard
+  with its deflection budget.
 - **TTS media URLs work with authentication enabled.** `as_url=True` now returns
   a signed proxy URL (`/p/{code}`) instead of the auth-protected
   `/api/files/...` route, so WhatsApp/Messenger adapters and LLM providers can

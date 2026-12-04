@@ -1489,7 +1489,7 @@
         "name": "jvagent/orchestrator",
         "archetype": "OrchestratorInteractAction",
         "tracked_directory_files": 32,
-        "tracked_directory_digest": "sha256:729f3b3bb16e88c37d18e2b052be25533f1071b74f5f53d9631bb5fc940e4a93"
+        "tracked_directory_digest": "sha256:670be02984ade35ac39c5c49f0dbdd1e8f750289d4a8062d16cdcad33c43b7dc"
       },
       {
         "path": "jvagent/action/page_context/info.yaml",

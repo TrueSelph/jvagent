@@ -90,6 +90,30 @@ def _normalise(text: str) -> str:
     return re.sub(r"\s+", " ", (text or "")).lower()
 
 
+# The loop records its own retry/guard instructions as observations. They are
+# not evidence: a ``(guard)`` note quotes the exact claim it just rejected, so
+# re-checking an answer against a corpus that still contains it would "verify"
+# the claim the guard refused. ``(parse)``/``(truncated)`` are the other
+# loop-authored retry notes and carry no ground truth either.
+INTERNAL_LOOP_TOOLS = ("(guard)", "(parse)", "(truncated)")
+
+
+def grounding_observations(observations: Any) -> list:
+    """Observations that may be used as grounding evidence.
+
+    Drops only the loop's own notes (``INTERNAL_LOOP_TOOLS``). Other
+    parenthesized rows are server-prep markers that can carry real data the
+    answer may legitimately restate, so they stay in the corpus.
+    """
+    return [
+        obs
+        for obs in observations or ()
+        if not (
+            isinstance(obs, dict) and str(obs.get("tool") or "") in INTERNAL_LOOP_TOOLS
+        )
+    ]
+
+
 def unsupported_specifics(text: str, corpus: str) -> str:
     """The first concrete specific in *text* that appears nowhere in *corpus*.
 
