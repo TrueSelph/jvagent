@@ -117,12 +117,17 @@ def compose_directive(content: str) -> str:
     return str(content or "").replace(DIRECTIVE_GUIDANCE_MARKER, "\n\n").strip()
 
 
-# Channel formatting (the "format" axis), keyed by normalized channel name. The
-# default channel (web) is deliberately absent → no directive → slim prompt;
-# only channels that genuinely need different markup carry one. Operators extend
-# or override per channel via the ``channel_formats`` descriptor attribute.
+# Channel formatting (the "format" axis), keyed by normalized channel name.
+# Operators extend or override per channel via ``channel_formats``. The default
+# channel is the web chat (jvchat/tschat): both render GFM, and neither enables
+# remark-breaks by default, so a single newline can collapse — use **bold** and
+# a blank line between parts.
 _PLAIN = "Plain text only — no markdown, headings, or bullet symbols."
 CHANNEL_FORMATS: Dict[str, str] = {
+    "default": (
+        "Web chat markdown only: **bold**, *italic*, ~~strike~~ (sparingly); "
+        "blank line between parts (single line breaks collapse)."
+    ),
     "voice": (
         "Plain speech only — no markdown, lists, or symbols. Keep it brief and "
         "natural; write out anything that wouldn't be spoken aloud."

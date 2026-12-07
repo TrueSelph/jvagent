@@ -1543,7 +1543,7 @@
         "name": "jvagent/reply",
         "archetype": "ReplyAction",
         "tracked_directory_files": 3,
-        "tracked_directory_digest": "sha256:494b814f4c0a795c01fb999935414e7fb299bb4ffd7ae591dd3b07ff7fff5dbe"
+        "tracked_directory_digest": "sha256:a0edf34978bd5a9448dca9b4dd0c973b4f0614dd5b7be139983a812c09c20e5f"
       },
       {
         "path": "jvagent/action/sentdm_broadcast/info.yaml",

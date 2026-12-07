@@ -260,6 +260,8 @@ class ResponseBus:
         self._adhoc_accumulation: Dict[str, AdhocAccumulator] = {}
         # Streaming thought accumulation: (interaction_id, segment_id) -> AdhocAccumulator
         self._thought_accumulation: Dict[Tuple[str, str], AdhocAccumulator] = {}
+        # Card (multi-egress) idempotency: interaction_id -> delivered message ids
+        self._delivered_card_ids: Dict[str, set] = {}
 
         # Configuration
         self._max_session_queue_size = 1000  # Bounded storage per session
@@ -491,6 +493,8 @@ class ResponseBus:
         relay_to_adapters: bool = False,
         message_id: Optional[str] = None,
         require_adapter_ack: bool = False,
+        allow_multiple: bool = False,
+        delivery: str = "final",
     ) -> ResponseMessage:
         """Publish content, optionally requiring a channel adapter's confirmation.
 
@@ -507,6 +511,17 @@ class ResponseBus:
             or len(message_id) > 256
         ):
             raise ValueError("message_id must be a bounded ResponseMessage identifier")
+        # Delivery role: "final" is the single answer (may stream, ends the turn);
+        # "card" is an additional discrete message (persisted, never streamed, and
+        # does not end the turn). ``allow_multiple`` is a deprecated alias for "card".
+        delivery_role = "card" if (delivery == "card" or allow_multiple) else "final"
+        is_card = delivery_role == "card"
+        if is_card:
+            stream = False  # cards are discrete messages; images cannot stream
+        card_id = ""
+        card_scope = str(interaction_id or getattr(interaction, "id", "") or "")
+        if is_card:
+            card_id = message_id or f"o.ResponseMessage.{uuid.uuid4().hex[:24]}"
         # Throttled TTL-based cleanup
         self._maybe_cleanup()
 
@@ -516,6 +531,26 @@ class ResponseBus:
         if message_category == "thought" and not message_segment_id:
             message_segment_id = f"thought-{uuid.uuid4().hex[:10]}"
         prefiltered_nonstream = False
+
+        if is_card and card_id in self._delivered_card_ids.get(card_scope, set()):
+            logger.debug(
+                "response bus: skipping duplicate card %s for interaction %s",
+                card_id,
+                card_scope,
+            )
+            return ResponseMessage(
+                session_id=session_id,
+                user_id=user_id or "",
+                interaction_id=interaction_id or "",
+                content="",
+                channel=channel,
+                message_type="adhoc",
+                metadata={**(metadata or {}), "duplicate": True},
+                timestamp=now,
+                category=message_category,
+                thought_type=thought_type,
+                segment_id=message_segment_id,
+            )
 
         # Evaluate non-streaming filters before claiming the interaction's only
         # user egress. A fail-fast rejection must not latch delivery, persist the
@@ -579,7 +614,7 @@ class ResponseBus:
                 and full_content
                 and not deliver_transient
             ):
-                if hasattr(interaction, "mark_emitted"):
+                if not is_card and hasattr(interaction, "mark_emitted"):
                     interaction.mark_emitted()
                 await self._append_to_interaction_response_impl(
                     interaction=interaction,
@@ -632,7 +667,12 @@ class ResponseBus:
                 already_emitted = False
         suppress_second = False
         claimed_user_id = ""
-        if (
+        if is_card and message_category == "user" and not transient:
+            # Intentional multi-egress (e.g. catalog cards): deliver every
+            # message, do not claim the interaction's single egress, and do not
+            # latch ``emitted`` (see ``_deliver_flush``), so the turn continues.
+            pass
+        elif (
             message_category == "user"
             and not transient
             and interaction is not None
@@ -696,11 +736,18 @@ class ResponseBus:
             }
             if claimed_user_id:
                 message_kwargs["id"] = claimed_user_id
+            elif is_card and card_id:
+                message_kwargs["id"] = card_id
             message = ResponseMessage(**message_kwargs)
             await _deliver_flush(message, content, transient)
             await self._enqueue_and_notify(message, session_id)
             if interaction_id:
                 self._append_to_message_buffers(interaction_id, message)
+            if is_card and card_id:
+                delivered = self._delivered_card_ids.setdefault(card_scope, set())
+                delivered.add(card_id)
+                if len(delivered) > 500:
+                    delivered.clear()
             return message
 
         # Streaming path
@@ -747,6 +794,7 @@ class ResponseBus:
                     message_category == "user"
                     and not transient
                     and interaction is not None
+                    and not is_card
                     and chunk
                     and hasattr(interaction, "mark_emitted")
                 ):
@@ -873,6 +921,7 @@ class ResponseBus:
                     message_category == "user"
                     and not transient
                     and interaction is not None
+                    and not is_card
                     and hasattr(interaction, "mark_emitted")
                 ):
                     interaction.mark_emitted()
@@ -905,6 +954,7 @@ class ResponseBus:
                     message_category == "user"
                     and not transient
                     and interaction is not None
+                    and not is_card
                     and hasattr(interaction, "mark_emitted")
                 ):
                     interaction.mark_emitted()
@@ -986,6 +1036,85 @@ class ResponseBus:
                 else:
                     self._adhoc_accumulation.pop(interaction_id, None)
             raise
+
+    async def publish_many(
+        self,
+        interaction: Any,
+        messages: List[Dict[str, Any]],
+        *,
+        session_id: Optional[str] = None,
+        channel: Optional[str] = None,
+        interaction_id: Optional[str] = None,
+        user_id: Optional[str] = None,
+        transient: bool = False,
+        finalize: bool = True,
+    ) -> List[ResponseMessage]:
+        """Publish several user-facing messages in one interaction.
+
+        Cards are delivered and appended to ``interaction.response`` (history);
+        they never stream and do not end the turn. When ``finalize`` is true (the
+        default), the **last** message is a ``final`` and latches ``emitted`` so the
+        turn ends and a follow-up ``reply``/``_egress`` is suppressed. When
+        ``finalize`` is false, every message is a ``card`` — call
+        ``complete_turn(interaction)`` afterwards if the cards are the whole
+        answer.
+
+        ``messages`` is a list of mappings with at least ``content`` and optional
+        ``metadata`` (e.g. ``{"content": caption, "metadata": {"media_url": url,
+        "media_type": "image"}}`` for a WhatsApp image+caption).
+
+        This is additive: ``publish`` keeps its exact signature and single-egress
+        default, so existing callers are unaffected.
+        """
+        session_id = session_id or getattr(interaction, "session_id", None)
+        interaction_id = interaction_id or getattr(interaction, "id", None)
+        channel = channel or getattr(interaction, "channel", None) or "default"
+        user_id = user_id or getattr(interaction, "user_id", None)
+        if not session_id:
+            raise ValueError(
+                "publish_many requires session_id or interaction.session_id"
+            )
+        total = len(messages)
+        published: List[ResponseMessage] = []
+        for index, spec in enumerate(messages):
+            is_last = index == total - 1
+            role = "final" if (finalize and is_last) else "card"
+            card_message_id = None
+            if role == "card" and interaction_id:
+                deterministic = uuid.uuid5(
+                    uuid.NAMESPACE_URL, f"{interaction_id}:card:{index}"
+                ).hex
+                card_message_id = f"o.ResponseMessage.card{deterministic}"
+            published.append(
+                await self.publish(
+                    session_id=session_id,
+                    content=str(spec.get("content", "") or ""),
+                    channel=channel,
+                    stream=False,
+                    interaction_id=interaction_id,
+                    interaction=interaction,
+                    user_id=user_id,
+                    metadata=spec.get("metadata") or {},
+                    streaming_complete=True,
+                    transient=transient,
+                    delivery=role,
+                    message_id=card_message_id,
+                )
+            )
+        return published
+
+    def complete_turn(self, interaction: Any) -> bool:
+        """Latch the turn so the loop ends and ``reply``/``_egress`` no-op.
+
+        Use for a cards-only answer (all messages published as ``card``): after
+        the cards, calling this marks the turn delivered without adding a reply.
+        """
+        if interaction is not None and hasattr(interaction, "mark_emitted"):
+            try:
+                return bool(interaction.mark_emitted())
+            except Exception:
+                return False
+        return False
 
     async def commit_pending_adhoc(
         self,
