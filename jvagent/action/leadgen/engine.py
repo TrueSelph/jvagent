@@ -601,7 +601,7 @@ def next_ask_directive(
         )
     if declined_label and (next_required or optional_keys):
         if next_required:
-            then = f"Then ask only for {required_label} in natural language — one field, one question."
+            then = f"Then ask only for {required_label}. One field, one question."
         elif optional_keys:
             then = f"Then ask only for `{optional_keys[0]}` — one field, one question."
         else:
@@ -621,7 +621,7 @@ def next_ask_directive(
             refusal = "Never store a refusal as the value."
         return (
             "Ask only for "
-            f"{required_label} in natural language in this reply; do not ask any other field. "
+            f"{required_label}; do not ask any other field. "
             f"{refusal}"
         )
     if just_declined:
