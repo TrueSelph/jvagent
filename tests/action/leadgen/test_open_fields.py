@@ -97,7 +97,7 @@ def test_capture_state_points_at_the_next_ask():
     assert state["missing_fields"] == ["email"]
     assert state["next_required"] == "email"
     assert "directive" not in state
-    assert "`email`" in state["response_directive"]
+    assert "email" in state["response_directive"]
     assert state["fields"] == {"full_name": "Ann"}
     # The optional pool is keys only; guidance stays in field_reference once.
     assert state["optional_fields"] == [
@@ -141,7 +141,7 @@ def test_directive_closes_when_nothing_is_open():
 
 def test_directive_acknowledges_then_asks_the_required_field():
     directive = next_ask_directive("full_name", [])
-    assert "`full_name`" in directive
+    assert "full name" in directive and "full_name" not in directive
     assert "do not ask any other field" in directive
     assert "Never store a refusal" in directive
     # The refusal sentence is not part of a normal ask (Q1).
@@ -150,7 +150,7 @@ def test_directive_acknowledges_then_asks_the_required_field():
 
 def test_directive_names_the_decline_value_for_a_declinable_required_field():
     directive = next_ask_directive("organization", [], next_decline_value="Personal")
-    assert "`organization`" in directive
+    assert "organization" in directive
     assert "`Personal`" in directive
     assert "Never store a refusal" not in directive
 
@@ -165,7 +165,7 @@ def test_capture_state_passes_the_next_decline_value():
         sync=SyncDef(mode="manual"),
     )
     state = capture_state(_Record({"full_name": "Ann"}, missing=["organization"]), spec)
-    assert "`organization`" in state["response_directive"]
+    assert "organization" in state["response_directive"]
     assert "`Personal`" in state["response_directive"]
     assert "Never store a refusal" not in state["response_directive"]
 
@@ -245,7 +245,7 @@ def test_attach_reply_directives_omits_directive_without_handoff_marker():
     instruction = next_ask_directive("email", [])
     attach_reply_directives(target, instruction)
     assert "directive" not in target
-    assert "`email`" in target["response_directive"]
+    assert "email" in target["response_directive"]
     assert target["response_directive"].startswith("Tell the user or ask the user:")
 
 

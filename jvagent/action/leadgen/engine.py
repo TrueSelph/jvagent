@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import time
@@ -22,7 +23,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_LAST_CAPTURE: Dict[tuple, float] = {}
+_LAST_CAPTURE: Dict[tuple, tuple[float, bytes]] = {}
 _CAPTURE_DEDUP_TTL = 30.0
 
 
@@ -320,14 +321,15 @@ def _apply_channel_defaults(
     spec: LeadGenSpec,
     user: Any,
     channel: str,
+    stored: Dict[str, Any],
 ) -> None:
-    """Fill declared fields from channel identity when the skill maps them."""
+    """Channel identity fills a blank; it never overwrites a visitor correction."""
     mapping = (spec.resolved_channel_defaults().get(channel.lower()) or {}).items()
     known = set(spec.field_keys())
     for field_key, source in mapping:
         if field_key not in known:
             continue
-        if raw_fields.get(field_key):
+        if raw_fields.get(field_key) or stored.get(field_key):
             continue
         if source == "user_id" and getattr(user, "user_id", None):
             raw_fields.setdefault(field_key, user.user_id)
@@ -588,6 +590,7 @@ def next_ask_directive(
     """The ask for this reply. Business close wording stays on the skill."""
     ent = str(entity or "request").strip() or "request"
     who = str(visitor or "visitor").strip() or "visitor"
+    required_label = ask_label or str(next_required or "").replace("_", " ")
     if refused_label:
         return (
             f"The visitor refused {refused_label}. Do not re-ask it this turn and "
@@ -598,7 +601,7 @@ def next_ask_directive(
         )
     if declined_label and (next_required or optional_keys):
         if next_required:
-            then = f"Then ask only for `{next_required}` — one field, one question."
+            then = f"Then ask only for {required_label} in natural language — one field, one question."
         elif optional_keys:
             then = f"Then ask only for `{optional_keys[0]}` — one field, one question."
         else:
@@ -611,14 +614,14 @@ def next_ask_directive(
     if next_required:
         if next_decline_value:
             refusal = (
-                f"If the visitor declines `{next_required}`, store its decline "
+                f"If the visitor declines {required_label}, store its decline "
                 f"value `{next_decline_value}` — never the refusal sentence."
             )
         else:
             refusal = "Never store a refusal as the value."
         return (
             "Ask only for "
-            f"`{next_required}` in this reply; do not ask any other field. "
+            f"{required_label} in natural language in this reply; do not ask any other field. "
             f"{refusal}"
         )
     if just_declined:
@@ -751,33 +754,29 @@ async def handle_capture(
 
     raw_fields, unknown_keys = canonicalize_fields(raw_fields, spec)
 
-    dedup_key = (
-        user.user_id,
-        json.dumps(
-            {"fields": raw_fields, "unknown": unknown_keys},
-            sort_keys=True,
-            default=str,
-        ),
+    record = await LeadRecord.get_or_create_for_user(
+        user, required_fields=spec.get_required_fields()
     )
-    now = time.time()
-    if now - _LAST_CAPTURE.get(dedup_key, 0) < _CAPTURE_DEDUP_TTL:
-        # A repeated identical call still has to answer with the record. The
-        # repeat guard nudges an identical tool call once before ending the
-        # turn, so the first repeat does reach here, and a bare
-        # {"status": "deduplicated"} tells a post-capture gate nothing at all —
-        # the same blindness the merged snapshot exists to fix, one exit over.
-        record = await LeadRecord.get_or_create_for_user(
-            user, required_fields=spec.get_required_fields()
-        )
-        state = capture_state(record, spec)
-        return json.dumps(
-            {
-                "status": "deduplicated",
-                "fields_saved": [],
-                **state,
-            }
-        )
-    _LAST_CAPTURE[dedup_key] = now
+    profile_data = record.get_yaml() or {}
+
+    def fingerprint(values: Any) -> bytes:
+        return hashlib.sha256(json.dumps(values, sort_keys=True, default=str).encode()).digest()
+
+    # Repeat protection belongs to an unchanged draft in this interaction, not
+    # a visitor globally: another turn may legitimately repeat a lost field.
+    dedup_key = (
+        getattr(record, "id", None) or id(record),
+        getattr(interaction, "id", None) or id(interaction),
+        spec.name,
+        fingerprint((raw_fields, unknown_keys)),
+    )
+    now = time.monotonic()
+    cache_entry = _LAST_CAPTURE.get(dedup_key)
+    if (cache_entry and now - cache_entry[0] < _CAPTURE_DEDUP_TTL
+            and cache_entry[1] == fingerprint(profile_data)):
+        return json.dumps({
+            "status": "deduplicated", "fields_saved": [], **capture_state(record, spec)
+        })
 
     channel = getattr(interaction, "channel", "default") or "default"
     # Track sentinel refusals before mapping so a real decline text (e.g.
@@ -790,17 +789,13 @@ async def handle_capture(
         if fdef is not None and fdef.decline_value is not None:
             sentinel_keys.add(key)
     if not sentinel_keys:
-        _apply_channel_defaults(raw_fields, spec, user, channel)
+        _apply_channel_defaults(raw_fields, spec, user, channel, profile_data)
 
     validated, validation_errors = await validate_fields(raw_fields, spec)
     for key in unknown_keys:
         validation_errors.setdefault(key, "unknown field")
     just_declined = bool(sentinel_keys)
 
-    record = await LeadRecord.get_or_create_for_user(
-        user, required_fields=spec.get_required_fields()
-    )
-    profile_data = record.get_yaml() or {}
     prev_offered = str(profile_data.get("_leadgen_offered") or "")
     prev_ignored = list(profile_data.get("_leadgen_ignored") or [])
     prev_declined = bool(profile_data.get("_leadgen_declined"))
@@ -973,6 +968,13 @@ async def handle_capture(
             )
             await call_hook(spec, spec.handlers.on_sync, ctx)
 
+    # A failed or invalid capture is never a successful duplicate. Bound the
+    # process-local cache; losing an entry only causes normal validation again.
+    if (not validation_errors and validated and
+            (result.get("sync_result") or {}).get("status") not in {"failed", "partial-failure"}):
+        if len(_LAST_CAPTURE) >= 2048:
+            _LAST_CAPTURE.pop(next(iter(_LAST_CAPTURE)))
+        _LAST_CAPTURE[dedup_key] = (time.monotonic(), fingerprint(record.get_yaml() or {}))
     return json.dumps(result)
 
 

@@ -523,3 +523,65 @@ async def test_qualify_blocked_saves_locally_and_returns_failed_handoff_directiv
     assert "555-0199" in result["response_directive"]
     assert "saved but not yet sent" in result["response_directive"]
     assert result["response_directive"].startswith("Tell the user or ask the user:")
+
+@pytest.mark.asyncio
+async def test_retry_reapplies_an_answer_missing_from_durable_draft(monkeypatch):
+    from jvagent.action.leadgen import engine
+
+    spec = LeadGenSpec(name="split", fields=[
+        FieldDef(key="project_description", required=True, label="intended use"),
+        FieldDef(key="project_location", required=True, label="site location"),
+    ], sync=SyncDef(mode="manual"))
+    action = LeadGenAction()
+    action._registry._specs[spec.name] = spec
+    record = _FakeLeadRecord(required_fields=spec.get_required_fields())
+    user = SimpleNamespace(user_id="qa-customer")
+    turn = SimpleNamespace(channel="web", id="turn-1")
+    visitor = SimpleNamespace(interaction=turn)
+    async def who(*_): return user, turn
+    async def current(*_, **__): return record
+    monkeypatch.setattr(engine, "get_user_and_interaction", who)
+    monkeypatch.setattr(engine.LeadRecord, "get_or_create_for_user", current)
+    monkeypatch.setattr(engine, "_LAST_CAPTURE", {})
+    async def save(**values):
+        return json.loads(await handle_capture(action, skill="split", visitor=visitor, **values))
+    first = await save(project_description="QA testing of TCS")
+    assert first["next_required"] == "project_location"
+    assert "site location" in first["response_directive"]
+    assert "project_location" not in first["response_directive"]
+    await record.set_yaml({})  # Reset/reload replaced an incomplete draft
+    retry = await save(project_description="QA testing of TCS")
+    assert retry["fields"]["project_description"] == "QA testing of TCS"
+    assert retry["status"] == "updated"
+    turn.id = "turn-2"
+    result = await save(project_location="Guyana")
+    assert result["next_required"] is None
+    assert result["fields"] == {"project_location":"Guyana","project_description":"QA testing of TCS"}
+
+
+@pytest.mark.asyncio
+async def test_whatsapp_defaults_fill_once_and_keep_explicit_contact_corrections(monkeypatch):
+    from jvagent.action.leadgen import engine
+
+    spec = LeadGenSpec(name="wa", fields=[FieldDef(key=x, required=True)
+        for x in ("full_name","phone","project_description","project_location")],
+        channel_defaults={"whatsapp":{"full_name":"user_name","phone":"user_id"}},
+        sync=SyncDef(mode="manual"))
+    action = LeadGenAction()
+    action._registry._specs[spec.name] = spec
+    record = _FakeLeadRecord(required_fields=spec.get_required_fields())
+    user = SimpleNamespace(user_id="5550101", name="Display Name")
+    interaction = SimpleNamespace(channel="whatsapp")
+    async def who(*_): return user, interaction
+    async def current(*_, **__): return record
+    monkeypatch.setattr(engine, "get_user_and_interaction", who)
+    monkeypatch.setattr(engine.LeadRecord, "get_or_create_for_user", current)
+    monkeypatch.setattr(engine, "_LAST_CAPTURE", {})
+    async def save(**fields):
+        return json.loads(await handle_capture(action, skill="wa", visitor=interaction, **fields))
+    saved = await save(project_description="Testing")
+    assert saved["fields"]["full_name"] == "Display Name"
+    await save(full_name="Casey Example", phone="5550199")
+    saved = await save(project_location="Guyana")
+    assert saved["fields"]["full_name"] == "Casey Example"
+    assert saved["fields"]["phone"] == "5550199"
