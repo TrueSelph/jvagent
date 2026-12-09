@@ -306,3 +306,145 @@ async def test_deduplicated_capture_still_returns_the_record():
     assert repeated["fields"]["interested_products"] == "mesh"
     assert repeated["missing_fields"] == []
     assert repeated["next_ask"] is None
+
+
+@pytest.mark.asyncio
+async def test_split_answers_restore_changed_draft_and_preserve_previous_value(
+    monkeypatch,
+):
+    from jvagent.action.leadgen import engine
+
+    spec = LeadGenSpec(
+        name="split",
+        fields=[
+            FieldDef(key="project_description", required=True, label="intended use"),
+            FieldDef(key="project_location", required=True, label="site location"),
+        ],
+        sync=SyncDef(mode="manual"),
+    )
+    action = LeadGenAction()
+    action._registry._specs[spec.name] = spec
+    record = _FakeLeadRecord(required_fields=spec.get_required_fields())
+    user = SimpleNamespace(user_id="qa-customer")
+    turn = SimpleNamespace(channel="web", id="turn-1")
+    visitor = SimpleNamespace(interaction=turn)
+
+    async def who(*_):
+        return user, turn
+
+    async def current(*_, **__):
+        return record
+
+    monkeypatch.setattr(engine, "get_user_and_interaction", who)
+    monkeypatch.setattr(engine.LeadRecord, "get_or_create_for_user", current)
+    monkeypatch.setattr(engine, "_LAST_CAPTURE", {})
+
+    async def save(**values):
+        return json.loads(
+            await handle_capture(action, skill="split", visitor=visitor, **values)
+        )
+
+    first = await save(project_description="QA project")
+    assert first["next_ask"] == "project_location"
+    assert first["next_ask_label"] == "site location"
+    assert first["fields"]["project_description"] == "QA project"
+    retrieved = json.loads(
+        await engine.handle_retrieve(action, skill="split", visitor=visitor)
+    )
+    assert retrieved["next_ask"] == "project_location"
+    assert retrieved["next_ask_label"] == "site location"
+
+    # Reloading a draft may remove a value that was just captured. A repeated
+    # answer is normal conversation, not a duplicate that should be discarded.
+    await record.set_yaml({})
+    retry = await save(project_description="QA project")
+    assert retry["fields"]["project_description"] == "QA project"
+    assert retry["status"] == "updated"
+    turn.id = "turn-2"
+    repeat = await save(project_description="QA project")
+    assert repeat["status"] == "no-op"
+    result = await save(project_location="Example location")
+    assert result["next_ask"] is None
+    assert result["next_ask_label"] is None
+    assert result["fields"] == {
+        "project_location": "Example location",
+        "project_description": "QA project",
+    }
+
+
+@pytest.mark.asyncio
+async def test_channel_defaults_are_only_used_for_blank_fields(monkeypatch):
+    from jvagent.action.leadgen import engine
+
+    spec = LeadGenSpec(
+        name="wa",
+        fields=[
+            FieldDef(key="name", required=True),
+            FieldDef(key="phone", required=True, phone_locale="GY"),
+            FieldDef(key="project_description", required=True),
+            FieldDef(key="project_location", required=True),
+        ],
+        sync=SyncDef(mode="manual"),
+    )
+    action = LeadGenAction()
+    action._registry._specs[spec.name] = spec
+    record = _FakeLeadRecord(required_fields=spec.get_required_fields())
+    user = SimpleNamespace(user_id="+5925550101", name="Display Name")
+    interaction = SimpleNamespace(channel="whatsapp")
+
+    async def who(*_):
+        return user, interaction
+
+    async def current(*_, **__):
+        return record
+
+    monkeypatch.setattr(engine, "get_user_and_interaction", who)
+    monkeypatch.setattr(engine.LeadRecord, "get_or_create_for_user", current)
+    monkeypatch.setattr(engine, "_LAST_CAPTURE", {})
+
+    async def save(**fields):
+        return json.loads(
+            await handle_capture(action, skill="wa", visitor=interaction, **fields)
+        )
+
+    saved = await save(project_description="Testing")
+    assert saved["fields"]["name"] == "Display Name"
+    await save(name="Casey Example", phone="+5925550199")
+    saved = await save(project_location="Example location")
+    assert saved["fields"]["name"] == "Casey Example"
+    assert saved["fields"]["phone"] == "+592 555 0199"
+
+
+@pytest.mark.asyncio
+async def test_failed_capture_is_not_cached_as_success(monkeypatch):
+    from jvagent.action.leadgen import engine
+
+    spec = LeadGenSpec(
+        name="ordinary",
+        fields=[FieldDef(key="email", validator="email", required=True)],
+        sync=SyncDef(mode="manual"),
+    )
+    action = LeadGenAction()
+    action._registry._specs[spec.name] = spec
+    record = _FakeLeadRecord(required_fields=spec.get_required_fields())
+    user = SimpleNamespace(user_id="customer")
+    interaction = SimpleNamespace(channel="web")
+
+    async def who(*_):
+        return user, interaction
+
+    async def current(*_, **__):
+        return record
+
+    monkeypatch.setattr(engine, "get_user_and_interaction", who)
+    monkeypatch.setattr(engine.LeadRecord, "get_or_create_for_user", current)
+    monkeypatch.setattr(engine, "_LAST_CAPTURE", {})
+
+    for _ in range(2):
+        result = json.loads(
+            await handle_capture(
+                action, skill="ordinary", visitor=interaction, email="not an email"
+            )
+        )
+        assert result["status"] == "invalid-argument"
+    assert record.get_yaml() == {}

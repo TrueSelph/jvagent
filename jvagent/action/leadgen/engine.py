@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import time
@@ -20,7 +21,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_LAST_CAPTURE: Dict[tuple, float] = {}
+_LAST_CAPTURE: Dict[tuple, tuple[float, bytes]] = {}
 _CAPTURE_DEDUP_TTL = 30.0
 
 
@@ -63,6 +64,7 @@ def merge_spec_with_action_defaults(
                 FieldDef(
                     key=k,
                     guidance=str(cfg.get("guidance", "") or ""),
+                    label=str(cfg.get("label", "") or "").strip(),
                     required=bool(cfg.get("required", False)),
                     aliases=list(cfg.get("aliases") or []),
                     validator=str(cfg.get("validator", "") or ""),
@@ -154,6 +156,14 @@ def next_ask(spec: LeadGenSpec, missing_fields: List[str]) -> Optional[str]:
     return missing_fields[0]
 
 
+def next_ask_label(spec: LeadGenSpec, key: Optional[str]) -> Optional[str]:
+    """Visitor-facing wording; tool keys remain stable for callers."""
+    if key is None:
+        return None
+    definition = spec.get_field(key)
+    return (definition.label if definition else "") or key.replace("_", " ").strip()
+
+
 def apply_merge_fields(
     fields: Dict[str, Any],
     profile_data: Dict[str, Any],
@@ -233,6 +243,7 @@ def capture_state(record: Any, spec: LeadGenSpec) -> Dict[str, Any]:
         "field_reference": fields_reference(spec),
         "gap_fill_priority": spec.gap_fill.priority,
         "next_ask": next_ask(spec, missing),
+        "next_ask_label": next_ask_label(spec, next_ask(spec, missing)),
     }
 
 
@@ -257,17 +268,31 @@ async def handle_capture(
     spec = merge_spec_with_action_defaults(action, resolve_spec(action, skill))
     raw_fields = canonicalize_fields(raw_fields, spec)
 
-    dedup_key = (user.user_id, json.dumps(raw_fields, sort_keys=True, default=str))
-    now = time.time()
-    if now - _LAST_CAPTURE.get(dedup_key, 0) < _CAPTURE_DEDUP_TTL:
-        # A repeated identical call still has to answer with the record. The
-        # repeat guard nudges an identical tool call once before ending the
-        # turn, so the first repeat does reach here, and a bare
-        # {"status": "deduplicated"} tells a post-capture gate nothing at all —
-        # the same blindness the merged snapshot exists to fix, one exit over.
-        record = await LeadRecord.get_or_create_for_user(
-            user, required_fields=spec.get_required_fields() or None
-        )
+    record = await LeadRecord.get_or_create_for_user(
+        user, required_fields=spec.get_required_fields() or None
+    )
+    profile_data = record.get_yaml() or {}
+
+    def fingerprint(values: Any) -> bytes:
+        return hashlib.sha256(
+            json.dumps(values, sort_keys=True, default=str).encode()
+        ).digest()
+
+    # A repeated tool call can be skipped only for the same unchanged draft
+    # in the same interaction. New turns and reloaded drafts must be allowed
+    # to capture an answer again if the stored value is absent.
+    dedup_key = (
+        getattr(record, "id", None) or id(record),
+        getattr(interaction, "id", None) or id(interaction),
+        spec.name,
+        fingerprint(raw_fields),
+    )
+    cached = _LAST_CAPTURE.get(dedup_key)
+    if (
+        cached
+        and time.monotonic() - cached[0] < _CAPTURE_DEDUP_TTL
+        and cached[1] == fingerprint(profile_data)
+    ):
         return json.dumps(
             {
                 "status": "deduplicated",
@@ -275,23 +300,23 @@ async def handle_capture(
                 **capture_state(record, spec),
             }
         )
-    _LAST_CAPTURE[dedup_key] = now
 
     channel = getattr(interaction, "channel", "default") or "default"
     if channel.lower() == "whatsapp":
-        if "phone" not in raw_fields and user.user_id:
+        # Channel identity fills empty fields only; an explicit correction is
+        # authoritative for the remaining conversation.
+        if "phone" not in raw_fields and not profile_data.get("phone") and user.user_id:
             raw_fields.setdefault("phone", user.user_id)
-        if not raw_fields.get("name") and getattr(user, "name", None):
+        if (
+            "name" not in raw_fields
+            and not profile_data.get("name")
+            and getattr(user, "name", None)
+        ):
             raw_fields.setdefault("name", user.name)
 
     validated, err = await validate_fields(raw_fields, spec)
     if err:
         return json.dumps({"error": err, "status": "invalid-argument"})
-
-    record = await LeadRecord.get_or_create_for_user(
-        user, required_fields=spec.get_required_fields() or None
-    )
-    profile_data = record.get_yaml() or {}
 
     ctx = HookExecutionContext(
         spec=spec,
@@ -354,6 +379,20 @@ async def handle_capture(
             )
             await call_hook(spec, spec.handlers.on_sync, ctx)
 
+    # Cache completed captures only, never failed validation or qualification.
+    # The bounded process-local cache is an optimisation, not durable state.
+    sync_result = result.get("sync_result") or {}
+    if validated and not (
+        sync_result.get("status") in {"failed", "partial-failure"}
+        or (sync_result.get("status") == "no-op" and sync_result.get("results"))
+    ):
+        if len(_LAST_CAPTURE) >= 2048:
+            _LAST_CAPTURE.pop(next(iter(_LAST_CAPTURE)))
+        _LAST_CAPTURE[dedup_key] = (
+            time.monotonic(),
+            fingerprint(record.get_yaml() or {}),
+        )
+
     return json.dumps(result)
 
 
@@ -383,6 +422,7 @@ async def handle_retrieve(
             "field_reference": fields_reference(spec),
             "gap_fill_priority": spec.gap_fill.priority,
             "next_ask": next_ask(spec, missing),
+            "next_ask_label": next_ask_label(spec, next_ask(spec, missing)),
             "score": record.score,
             "enrichment_status": record.enrichment_status,
         }

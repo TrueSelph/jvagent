@@ -23,8 +23,8 @@ return visits).
 
 | Tool | Purpose |
 |------|---------|
-| `leadgen__capture` | Save partial lead fields; returns `missing_fields` + `next_ask` + `gap_fill_priority`; auto-syncs when thresholds met |
-| `leadgen__retrieve` | Load profile + `missing_fields` + `next_ask` + `field_reference` |
+| `leadgen__capture` | Save partial lead fields; returns `missing_fields` + `next_ask` + `next_ask_label` + `gap_fill_priority`; auto-syncs when thresholds met |
+| `leadgen__retrieve` | Load profile + `missing_fields` + `next_ask` + `next_ask_label` + `field_reference` |
 | `leadgen__status` | Progress snapshot |
 | `leadgen__sync` | Manual sync (`sync_mode: manual`) |
 

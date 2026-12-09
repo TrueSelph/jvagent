@@ -41,3 +41,26 @@ def test_load_example_leadgen_skill():
     assert spec.name == "example_leadgen"
     assert "name" in spec.field_keys()
     assert spec.sync.mode == "on_capture"
+
+
+def test_field_question_label_is_optional_and_distinct_from_tool_key():
+    from jvagent.action.leadgen.engine import next_ask_label
+    from jvagent.action.leadgen.spec import fields_reference
+
+    spec = parse_leadgen_spec(
+        {
+            "fields": [
+                {"key": "contact_role", "label": "job title or role"},
+                {"key": "project_location"},
+            ]
+        },
+        source_dir="/tmp",
+        default_name="labelled",
+    )
+    assert spec.get_field("contact_role").label == "job title or role"
+    assert next_ask_label(spec, "contact_role") == "job title or role"
+    assert next_ask_label(spec, "project_location") == "project location"
+    assert next_ask_label(spec, None) is None
+    assert fields_reference(spec)[0]["key"] == "contact_role"
+    assert fields_reference(spec)[0]["label"] == "job title or role"
+    assert "label" not in fields_reference(spec)[1]
