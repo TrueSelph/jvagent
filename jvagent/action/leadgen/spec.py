@@ -26,6 +26,7 @@ _FIELD_KEYS = frozenset(
     {
         "key",
         "guidance",
+        "label",
         "required",
         "aliases",
         "validator",
@@ -51,6 +52,8 @@ class FieldDef:
     decline_value: Optional[str] = None
     merge: bool = False
     phone_locale: str = ""
+    # Optional wording for the next visitor-facing question.
+    label: str = ""
 
 
 @dataclass
@@ -118,6 +121,8 @@ def fields_reference(spec: LeadGenSpec) -> List[Dict[str, Any]]:
             "guidance": f.guidance,
             "required": f.required,
         }
+        if f.label:
+            entry["label"] = f.label
         if f.decline_value is not None:
             entry["decline_value"] = f.decline_value
         out.append(entry)
@@ -132,6 +137,7 @@ def _parse_field(data: Dict[str, Any], *, index: int) -> FieldDef:
     return FieldDef(
         key=str(data.get("key", "") or "").strip(),
         guidance=str(data.get("guidance", "") or ""),
+        label=str(data.get("label", "") or "").strip(),
         required=bool(data.get("required", False)),
         aliases=[str(a) for a in (data.get("aliases") or []) if a],
         validator=str(data.get("validator", "") or "").strip(),
