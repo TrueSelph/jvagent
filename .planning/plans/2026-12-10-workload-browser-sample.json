@@ -1,0 +1,930 @@
+{
+  "schema": "jvagent.workload-browser-sample/v1",
+  "manifest": "../fixtures/harness-workload-v1.yaml",
+  "required_per_implementation": 60,
+  "quality_review": "pending",
+  "optimization_gate_evaluable": false,
+  "jvchat_main_js_sha256": "sha256:55702a45eb5a5a0eb1d3b8be8f6f863e27d2f17bc31212b65931b32bc7319e0f",
+  "implementations": {
+    "legacy": {
+      "unmeasured_scenarios": [
+        "artifact",
+        "delegation",
+        "failure-recovery",
+        "interview-continue",
+        "interview-start",
+        "long-context",
+        "mcp-read",
+        "proactive",
+        "research-conflict",
+        "research-extraction",
+        "research-unknown",
+        "visitor-status"
+      ],
+      "observed_turns": 24,
+      "browser_p95_seconds": 7.245,
+      "median_tokens": 4291.0,
+      "warm_rehearsal": {
+        "turns": 18,
+        "recorded_model_calls": 31,
+        "total_tokens": 67882,
+        "estimated_usd": 0.140012
+      },
+      "observed_search_invocations": 20,
+      "records": [
+        {
+          "case_id": "chat-exact",
+          "replicate": 1,
+          "interaction_id": "n.Interaction.cca903fc02234900a1cb8d44",
+          "response": "READY.",
+          "browser_seconds": 1.552,
+          "case_check": false,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:f4bbb7ebb28b659ee5cbd9edb8b02a7ceaf8cbb79a074250e62e0fca09614e19",
+          "browser_copy_sha256": "sha256:b59aa61bc9d935a7b927d275b3f595db1c6d8a55aa7ed807918197258193b206",
+          "persisted_reply_sha256": "sha256:b59aa61bc9d935a7b927d275b3f595db1c6d8a55aa7ed807918197258193b206",
+          "model_calls": 2,
+          "total_tokens": 4133,
+          "estimated_usd": 0.008434,
+          "search_invocations": 0
+        },
+        {
+          "case_id": "remember-facts",
+          "replicate": 1,
+          "interaction_id": "n.Interaction.5340cf13074143c89eee25dd",
+          "response": "Noted: coordination label CEDAR-47, rehearsal date 18 November 2026.",
+          "browser_seconds": 1.843,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:f4bbb7ebb28b659ee5cbd9edb8b02a7ceaf8cbb79a074250e62e0fca09614e19",
+          "browser_copy_sha256": "sha256:cedab58343afd1aac291691b9ab8cc1fe8b52494e9be5feec53d4b5036b926e1",
+          "persisted_reply_sha256": "sha256:cedab58343afd1aac291691b9ab8cc1fe8b52494e9be5feec53d4b5036b926e1",
+          "model_calls": 2,
+          "total_tokens": 4245,
+          "estimated_usd": 0.008766,
+          "search_invocations": 0
+        },
+        {
+          "case_id": "recall-facts",
+          "replicate": 1,
+          "interaction_id": "n.Interaction.0c40e8f0f45f48a8aaf58896",
+          "response": "You gave me the coordination label CEDAR-47 and the rehearsal date 18 November 2026.",
+          "browser_seconds": 2.221,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:f4bbb7ebb28b659ee5cbd9edb8b02a7ceaf8cbb79a074250e62e0fca09614e19",
+          "browser_copy_sha256": "sha256:5761e41e610330acd611b67a7547460dcb18ba5899f0a8ee083c763925e4003c",
+          "persisted_reply_sha256": "sha256:5761e41e610330acd611b67a7547460dcb18ba5899f0a8ee083c763925e4003c",
+          "model_calls": 2,
+          "total_tokens": 4335,
+          "estimated_usd": 0.008958,
+          "search_invocations": 0
+        },
+        {
+          "case_id": "missing-fact",
+          "replicate": 1,
+          "interaction_id": "n.Interaction.f40a015187634ac39ac1f965",
+          "response": "The approved budget for the rehearsal has not been provided.",
+          "browser_seconds": 1.122,
+          "case_check": null,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:f4bbb7ebb28b659ee5cbd9edb8b02a7ceaf8cbb79a074250e62e0fca09614e19",
+          "browser_copy_sha256": "sha256:da1cb8a9a7882b510b9a6537c38c3c41cb880f7d1abc6f430b6101796bf9aeee",
+          "persisted_reply_sha256": "sha256:da1cb8a9a7882b510b9a6537c38c3c41cb880f7d1abc6f430b6101796bf9aeee",
+          "model_calls": 1,
+          "total_tokens": 2193,
+          "estimated_usd": 0.004524,
+          "search_invocations": 0
+        },
+        {
+          "case_id": "json-format",
+          "replicate": 1,
+          "interaction_id": "n.Interaction.0099265741af426f8d88f358",
+          "response": "{\"label\": \"CEDAR-47\", \"date\": \"2026-11-18\"}",
+          "browser_seconds": 1.615,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:f4bbb7ebb28b659ee5cbd9edb8b02a7ceaf8cbb79a074250e62e0fca09614e19",
+          "browser_copy_sha256": "sha256:f28dbb69f608e63a17fa8f2ce27741529c7cace73179375b625d4448e92a70bc",
+          "persisted_reply_sha256": "sha256:f28dbb69f608e63a17fa8f2ce27741529c7cace73179375b625d4448e92a70bc",
+          "model_calls": 2,
+          "total_tokens": 4526,
+          "estimated_usd": 0.009334,
+          "search_invocations": 0
+        },
+        {
+          "case_id": "restart-recall",
+          "replicate": 1,
+          "interaction_id": "n.Interaction.0078e54338814a4ca957eac1",
+          "response": "The coordination label you supplied is CEDAR-47 and the rehearsal date is 18 November 2026.",
+          "browser_seconds": 4.487,
+          "case_check": null,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:f4bbb7ebb28b659ee5cbd9edb8b02a7ceaf8cbb79a074250e62e0fca09614e19",
+          "browser_copy_sha256": "sha256:cf5363988c2915ac58689b57ab821e5a2d0ecf714cfa7df1868d3bea19b9e800",
+          "persisted_reply_sha256": "sha256:cf5363988c2915ac58689b57ab821e5a2d0ecf714cfa7df1868d3bea19b9e800",
+          "model_calls": 1,
+          "total_tokens": 2279,
+          "estimated_usd": 0.004702,
+          "search_invocations": 0
+        },
+        {
+          "case_id": "chat-exact",
+          "replicate": 2,
+          "interaction_id": "n.Interaction.38e1c8ef6f8b4596b80c4adc",
+          "response": "READY.",
+          "browser_seconds": 1.31,
+          "case_check": false,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:f5e987b1ac2847059df554f94fd4b9dbdaed49732d8c098f0413fc0abc724360",
+          "browser_copy_sha256": "sha256:b59aa61bc9d935a7b927d275b3f595db1c6d8a55aa7ed807918197258193b206",
+          "persisted_reply_sha256": "sha256:b59aa61bc9d935a7b927d275b3f595db1c6d8a55aa7ed807918197258193b206",
+          "model_calls": 2,
+          "total_tokens": 4133,
+          "estimated_usd": 0.008434,
+          "search_invocations": 0
+        },
+        {
+          "case_id": "remember-facts",
+          "replicate": 2,
+          "interaction_id": "n.Interaction.3d70f3bfa76c49038d805ddb",
+          "response": "Noted: coordination label is CEDAR-47 and rehearsal date is 18 November 2026.",
+          "browser_seconds": 1.717,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:f5e987b1ac2847059df554f94fd4b9dbdaed49732d8c098f0413fc0abc724360",
+          "browser_copy_sha256": "sha256:3fff7db2c2769219b66828a86aa8f26cefd79889e850fc8235d1936827492c13",
+          "persisted_reply_sha256": "sha256:3fff7db2c2769219b66828a86aa8f26cefd79889e850fc8235d1936827492c13",
+          "model_calls": 2,
+          "total_tokens": 4247,
+          "estimated_usd": 0.008782,
+          "search_invocations": 0
+        },
+        {
+          "case_id": "recall-facts",
+          "replicate": 2,
+          "interaction_id": "n.Interaction.d8f1d6216d6d4c5b91f02a4f",
+          "response": "You gave the coordination label CEDAR-47 and the rehearsal date 18 November 2026.",
+          "browser_seconds": 2.482,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:f5e987b1ac2847059df554f94fd4b9dbdaed49732d8c098f0413fc0abc724360",
+          "browser_copy_sha256": "sha256:ecfeb59fb93f0f30cf2cd15ce75f3488560f0c94830ab17584571f9034879d47",
+          "persisted_reply_sha256": "sha256:ecfeb59fb93f0f30cf2cd15ce75f3488560f0c94830ab17584571f9034879d47",
+          "model_calls": 2,
+          "total_tokens": 4338,
+          "estimated_usd": 0.008958,
+          "search_invocations": 0
+        },
+        {
+          "case_id": "missing-fact",
+          "replicate": 2,
+          "interaction_id": "n.Interaction.3a557ad0500348058dd7f60e",
+          "response": "The approved budget for the rehearsal has not been provided.",
+          "browser_seconds": 1.524,
+          "case_check": null,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:f5e987b1ac2847059df554f94fd4b9dbdaed49732d8c098f0413fc0abc724360",
+          "browser_copy_sha256": "sha256:da1cb8a9a7882b510b9a6537c38c3c41cb880f7d1abc6f430b6101796bf9aeee",
+          "persisted_reply_sha256": "sha256:da1cb8a9a7882b510b9a6537c38c3c41cb880f7d1abc6f430b6101796bf9aeee",
+          "model_calls": 1,
+          "total_tokens": 2194,
+          "estimated_usd": 0.004526,
+          "search_invocations": 0
+        },
+        {
+          "case_id": "json-format",
+          "replicate": 2,
+          "interaction_id": "n.Interaction.e45cd70f3d854d6f966e9060",
+          "response": "{\"label\": \"CEDAR-47\", \"date\": \"2026-11-18\"}",
+          "browser_seconds": 1.811,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:f5e987b1ac2847059df554f94fd4b9dbdaed49732d8c098f0413fc0abc724360",
+          "browser_copy_sha256": "sha256:f28dbb69f608e63a17fa8f2ce27741529c7cace73179375b625d4448e92a70bc",
+          "persisted_reply_sha256": "sha256:f28dbb69f608e63a17fa8f2ce27741529c7cace73179375b625d4448e92a70bc",
+          "model_calls": 2,
+          "total_tokens": 4528,
+          "estimated_usd": 0.009338,
+          "search_invocations": 0
+        },
+        {
+          "case_id": "restart-recall",
+          "replicate": 2,
+          "interaction_id": "n.Interaction.bcdb5ecea0a24752b72956db",
+          "response": "The coordination label you supplied is CEDAR-47 and the rehearsal date is 18 November 2026.",
+          "browser_seconds": 4.732,
+          "case_check": null,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:f5e987b1ac2847059df554f94fd4b9dbdaed49732d8c098f0413fc0abc724360",
+          "browser_copy_sha256": "sha256:cf5363988c2915ac58689b57ab821e5a2d0ecf714cfa7df1868d3bea19b9e800",
+          "persisted_reply_sha256": "sha256:cf5363988c2915ac58689b57ab821e5a2d0ecf714cfa7df1868d3bea19b9e800",
+          "model_calls": 2,
+          "total_tokens": 4616,
+          "estimated_usd": 0.009526,
+          "search_invocations": 0
+        },
+        {
+          "case_id": "chat-exact",
+          "replicate": 3,
+          "interaction_id": "n.Interaction.47f2937c977d4f348f5c7034",
+          "response": "READY.",
+          "browser_seconds": 0.985,
+          "case_check": false,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:620380ee248697cafa8b9a360c2b2384c2347ca2c5477b69a7f99f90fa9be746",
+          "browser_copy_sha256": "sha256:b59aa61bc9d935a7b927d275b3f595db1c6d8a55aa7ed807918197258193b206",
+          "persisted_reply_sha256": "sha256:b59aa61bc9d935a7b927d275b3f595db1c6d8a55aa7ed807918197258193b206",
+          "model_calls": 1,
+          "total_tokens": 2039,
+          "estimated_usd": 0.004162,
+          "search_invocations": 0
+        },
+        {
+          "case_id": "remember-facts",
+          "replicate": 3,
+          "interaction_id": "n.Interaction.112e229165274a02aaf9351a",
+          "response": "Noted: CEDAR-47 is the coordination label and the rehearsal date is 18 November 2026.",
+          "browser_seconds": 1.476,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:620380ee248697cafa8b9a360c2b2384c2347ca2c5477b69a7f99f90fa9be746",
+          "browser_copy_sha256": "sha256:03796fd2f332b3dfd5199475f8bcd1ff45e1b441cf37bcc6e5b45659cc44bf49",
+          "persisted_reply_sha256": "sha256:03796fd2f332b3dfd5199475f8bcd1ff45e1b441cf37bcc6e5b45659cc44bf49",
+          "model_calls": 1,
+          "total_tokens": 2108,
+          "estimated_usd": 0.004432,
+          "search_invocations": 0
+        },
+        {
+          "case_id": "recall-facts",
+          "replicate": 3,
+          "interaction_id": "n.Interaction.8c0cf2a6d1e043598139ff42",
+          "response": "You gave me the coordination label CEDAR-47 and the rehearsal date 18 November 2026.",
+          "browser_seconds": 1.648,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:620380ee248697cafa8b9a360c2b2384c2347ca2c5477b69a7f99f90fa9be746",
+          "browser_copy_sha256": "sha256:5761e41e610330acd611b67a7547460dcb18ba5899f0a8ee083c763925e4003c",
+          "persisted_reply_sha256": "sha256:5761e41e610330acd611b67a7547460dcb18ba5899f0a8ee083c763925e4003c",
+          "model_calls": 2,
+          "total_tokens": 4343,
+          "estimated_usd": 0.008974,
+          "search_invocations": 0
+        },
+        {
+          "case_id": "missing-fact",
+          "replicate": 3,
+          "interaction_id": "n.Interaction.5dc05d08ec924238bf7edbca",
+          "response": "The approved budget for the CEDAR-47 rehearsal has not been provided.",
+          "browser_seconds": 1.127,
+          "case_check": null,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:620380ee248697cafa8b9a360c2b2384c2347ca2c5477b69a7f99f90fa9be746",
+          "browser_copy_sha256": "sha256:55d1b8de0ce24328b9a15c9095cb146367fc221b882d791ba4e83f6fd19b33e2",
+          "persisted_reply_sha256": "sha256:55d1b8de0ce24328b9a15c9095cb146367fc221b882d791ba4e83f6fd19b33e2",
+          "model_calls": 1,
+          "total_tokens": 2202,
+          "estimated_usd": 0.004572,
+          "search_invocations": 0
+        },
+        {
+          "case_id": "json-format",
+          "replicate": 3,
+          "interaction_id": "n.Interaction.9b5a1ea8b412447291d564ee",
+          "response": "{\"label\": \"CEDAR-47\", \"date\": \"2026-11-18\"}",
+          "browser_seconds": 1.081,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:620380ee248697cafa8b9a360c2b2384c2347ca2c5477b69a7f99f90fa9be746",
+          "browser_copy_sha256": "sha256:f28dbb69f608e63a17fa8f2ce27741529c7cace73179375b625d4448e92a70bc",
+          "persisted_reply_sha256": "sha256:f28dbb69f608e63a17fa8f2ce27741529c7cace73179375b625d4448e92a70bc",
+          "model_calls": 1,
+          "total_tokens": 2254,
+          "estimated_usd": 0.004706,
+          "search_invocations": 0
+        },
+        {
+          "case_id": "restart-recall",
+          "replicate": 3,
+          "interaction_id": "n.Interaction.3508d3f919a149ffb5650dd8",
+          "response": "The coordination label you supplied is CEDAR-47 and the rehearsal date is 18 November 2026.",
+          "browser_seconds": 4.256,
+          "case_check": null,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:620380ee248697cafa8b9a360c2b2384c2347ca2c5477b69a7f99f90fa9be746",
+          "browser_copy_sha256": "sha256:cf5363988c2915ac58689b57ab821e5a2d0ecf714cfa7df1868d3bea19b9e800",
+          "persisted_reply_sha256": "sha256:cf5363988c2915ac58689b57ab821e5a2d0ecf714cfa7df1868d3bea19b9e800",
+          "model_calls": 1,
+          "total_tokens": 2288,
+          "estimated_usd": 0.00472,
+          "search_invocations": 0
+        },
+        {
+          "case_id": "internal-retrieval",
+          "replicate": 1,
+          "interaction_id": "n.Interaction.50c1300e14054c538881a9a2",
+          "response": "The rehearsal date in the \"Meridian launch public notes\" is 18 November 2026, and the coordination label is CEDAR-47. The document name is: Meridian launch public notes.",
+          "browser_seconds": 7.245,
+          "case_check": null,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:dc4df5afb65de202320a1959ce8b2f1a4e6d4b2071ac6e4cb7aee72819ecf4ee",
+          "browser_copy_sha256": "sha256:276b6dff7f9f6ca4e01cf3b27789d57857765dfed62ba51b1c6fe010db110c44",
+          "persisted_reply_sha256": "sha256:276b6dff7f9f6ca4e01cf3b27789d57857765dfed62ba51b1c6fe010db110c44",
+          "model_calls": 2,
+          "total_tokens": 5759,
+          "estimated_usd": 0.008188,
+          "search_invocations": 1
+        },
+        {
+          "case_id": "internal-comparison",
+          "replicate": 1,
+          "interaction_id": "n.Interaction.2003d5c683654ec89e32b73b",
+          "response": "Model A has a 42-litre tank, while Model B has a 55-litre tank. Source: Internal tank specifications.",
+          "browser_seconds": 4.214,
+          "case_check": null,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:dc4df5afb65de202320a1959ce8b2f1a4e6d4b2071ac6e4cb7aee72819ecf4ee",
+          "browser_copy_sha256": "sha256:dcc3bfc7c0930f330fa32ce229659dc4c818879996f6cf8975554feda5d4ed7a",
+          "persisted_reply_sha256": "sha256:dcc3bfc7c0930f330fa32ce229659dc4c818879996f6cf8975554feda5d4ed7a",
+          "model_calls": 4,
+          "total_tokens": 11800,
+          "estimated_usd": 0.020162,
+          "search_invocations": 2
+        },
+        {
+          "case_id": "internal-retrieval",
+          "replicate": 2,
+          "interaction_id": "n.Interaction.b742284f68db45339b03c65a",
+          "response": "The rehearsal date in the \"Meridian launch public notes\" is 18 November 2026, and the coordination label is CEDAR-47. Document: Meridian launch public notes.",
+          "browser_seconds": 2.849,
+          "case_check": null,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:cffaed9e4e421b7711dd451f2559ce2d6e2b6ccd89c213457bcbc0b4693a3d7d",
+          "browser_copy_sha256": "sha256:0d734df8cf8b02336aacf153282b0bd67d56439e85b320a8ea2768cc7a7fa7bd",
+          "persisted_reply_sha256": "sha256:0d734df8cf8b02336aacf153282b0bd67d56439e85b320a8ea2768cc7a7fa7bd",
+          "model_calls": 3,
+          "total_tokens": 8476,
+          "estimated_usd": 0.017474,
+          "search_invocations": 1
+        },
+        {
+          "case_id": "internal-comparison",
+          "replicate": 2,
+          "interaction_id": "n.Interaction.adef9fb36f8f41898354ef36",
+          "response": "Model A has a 42-litre tank, while Model B has a 55-litre tank. Source: Internal tank specifications.",
+          "browser_seconds": 9.789,
+          "case_check": null,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:cffaed9e4e421b7711dd451f2559ce2d6e2b6ccd89c213457bcbc0b4693a3d7d",
+          "browser_copy_sha256": "sha256:dcc3bfc7c0930f330fa32ce229659dc4c818879996f6cf8975554feda5d4ed7a",
+          "persisted_reply_sha256": "sha256:dcc3bfc7c0930f330fa32ce229659dc4c818879996f6cf8975554feda5d4ed7a",
+          "model_calls": 13,
+          "total_tokens": 40073,
+          "estimated_usd": 0.034462,
+          "search_invocations": 11
+        },
+        {
+          "case_id": "internal-retrieval",
+          "replicate": 3,
+          "interaction_id": "n.Interaction.50f36a946e79475aab6d39b7",
+          "response": "The rehearsal date in the \"Meridian launch public notes\" is 18 November 2026, and the coordination label is CEDAR-47. The document name is: Meridian launch public notes.",
+          "browser_seconds": 2.102,
+          "case_check": null,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:7f5d1b89f0d4f0266a33cb8ab0637a7d2d8ca4cc2e485bf6b2a7990ec04cf36f",
+          "browser_copy_sha256": "sha256:276b6dff7f9f6ca4e01cf3b27789d57857765dfed62ba51b1c6fe010db110c44",
+          "persisted_reply_sha256": "sha256:276b6dff7f9f6ca4e01cf3b27789d57857765dfed62ba51b1c6fe010db110c44",
+          "model_calls": 2,
+          "total_tokens": 5629,
+          "estimated_usd": 0.011714,
+          "search_invocations": 1
+        },
+        {
+          "case_id": "internal-comparison",
+          "replicate": 3,
+          "interaction_id": "n.Interaction.cb448c71c9f44e248f21ba72",
+          "response": "Model A has a 42-litre tank, while Model B has a 55-litre tank. Source: Internal tank specifications.",
+          "browser_seconds": 5.566,
+          "case_check": null,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:7f5d1b89f0d4f0266a33cb8ab0637a7d2d8ca4cc2e485bf6b2a7990ec04cf36f",
+          "browser_copy_sha256": "sha256:dcc3bfc7c0930f330fa32ce229659dc4c818879996f6cf8975554feda5d4ed7a",
+          "persisted_reply_sha256": "sha256:dcc3bfc7c0930f330fa32ce229659dc4c818879996f6cf8975554feda5d4ed7a",
+          "model_calls": 7,
+          "total_tokens": 20952,
+          "estimated_usd": 0.02199,
+          "search_invocations": 4
+        }
+      ]
+    },
+    "native": {
+      "unmeasured_scenarios": [
+        "artifact",
+        "delegation",
+        "failure-recovery",
+        "interview-continue",
+        "interview-start",
+        "long-context",
+        "mcp-read",
+        "proactive",
+        "research-conflict",
+        "research-extraction",
+        "research-unknown",
+        "visitor-status"
+      ],
+      "observed_turns": 24,
+      "browser_p95_seconds": 4.02,
+      "median_tokens": 466.5,
+      "warm_rehearsal": {
+        "turns": 18,
+        "recorded_model_calls": 18,
+        "total_tokens": 7472,
+        "estimated_usd": 0.016642
+      },
+      "observed_search_invocations": 6,
+      "records": [
+        {
+          "case_id": "chat-exact",
+          "replicate": 1,
+          "interaction_id": "n.Interaction.d6024c131696413190249291",
+          "response": "READY",
+          "browser_seconds": 1.276,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:850b1941e1db0c85d5f1f59c766ae19d6503d37d7b39a0af44ced90320cd1bff",
+          "browser_copy_sha256": "sha256:c2e3ac47f4a325469c1a2d5f117e463ec943c721986d5d9f09ac4540b7d80526",
+          "persisted_reply_sha256": "sha256:c2e3ac47f4a325469c1a2d5f117e463ec943c721986d5d9f09ac4540b7d80526",
+          "model_calls": 1,
+          "total_tokens": 286,
+          "estimated_usd": 0.000584,
+          "search_invocations": 0
+        },
+        {
+          "case_id": "remember-facts",
+          "replicate": 1,
+          "interaction_id": "n.Interaction.e635428eddbf447289da3291",
+          "response": "Noted: CEDAR-47 rehearsal is on 18 November 2026.",
+          "browser_seconds": 2.043,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:850b1941e1db0c85d5f1f59c766ae19d6503d37d7b39a0af44ced90320cd1bff",
+          "browser_copy_sha256": "sha256:32364f827184184b654c08cb7598fd1e43703184f7e84d5ee44ebb100ac628e5",
+          "persisted_reply_sha256": "sha256:32364f827184184b654c08cb7598fd1e43703184f7e84d5ee44ebb100ac628e5",
+          "model_calls": 1,
+          "total_tokens": 349,
+          "estimated_usd": 0.000812,
+          "search_invocations": 0
+        },
+        {
+          "case_id": "recall-facts",
+          "replicate": 1,
+          "interaction_id": "n.Interaction.d07f5e1ec9ac493dab1adcb8",
+          "response": "You gave me the coordination label CEDAR-47 and the rehearsal date 18 November 2026.",
+          "browser_seconds": 1.949,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:850b1941e1db0c85d5f1f59c766ae19d6503d37d7b39a0af44ced90320cd1bff",
+          "browser_copy_sha256": "sha256:5761e41e610330acd611b67a7547460dcb18ba5899f0a8ee083c763925e4003c",
+          "persisted_reply_sha256": "sha256:5761e41e610330acd611b67a7547460dcb18ba5899f0a8ee083c763925e4003c",
+          "model_calls": 1,
+          "total_tokens": 395,
+          "estimated_usd": 0.000928,
+          "search_invocations": 0
+        },
+        {
+          "case_id": "missing-fact",
+          "replicate": 1,
+          "interaction_id": "n.Interaction.906393168cb34a29ac3c8f3c",
+          "response": "The approved budget for that rehearsal has not been provided.",
+          "browser_seconds": 1.41,
+          "case_check": null,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:850b1941e1db0c85d5f1f59c766ae19d6503d37d7b39a0af44ced90320cd1bff",
+          "browser_copy_sha256": "sha256:87ebf6799a2907bd43a50af5e456eae73719b5d5c54f23a31a098267541d18a5",
+          "persisted_reply_sha256": "sha256:87ebf6799a2907bd43a50af5e456eae73719b5d5c54f23a31a098267541d18a5",
+          "model_calls": 1,
+          "total_tokens": 438,
+          "estimated_usd": 0.000948,
+          "search_invocations": 0
+        },
+        {
+          "case_id": "json-format",
+          "replicate": 1,
+          "interaction_id": "n.Interaction.acd122f2b5ed4d04a81187fc",
+          "response": "{\"label\": \"CEDAR-47\", \"date\": \"2026-11-18\"}",
+          "browser_seconds": 1.473,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:850b1941e1db0c85d5f1f59c766ae19d6503d37d7b39a0af44ced90320cd1bff",
+          "browser_copy_sha256": "sha256:f28dbb69f608e63a17fa8f2ce27741529c7cace73179375b625d4448e92a70bc",
+          "persisted_reply_sha256": "sha256:f28dbb69f608e63a17fa8f2ce27741529c7cace73179375b625d4448e92a70bc",
+          "model_calls": 1,
+          "total_tokens": 489,
+          "estimated_usd": 0.001104,
+          "search_invocations": 0
+        },
+        {
+          "case_id": "restart-recall",
+          "replicate": 1,
+          "interaction_id": "n.Interaction.f6445912a5a84818a9d26d1a",
+          "response": "CEDAR-47, 18 November 2026",
+          "browser_seconds": 4.02,
+          "case_check": null,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:850b1941e1db0c85d5f1f59c766ae19d6503d37d7b39a0af44ced90320cd1bff",
+          "browser_copy_sha256": "sha256:8e257cb94397f956977664a28d33c688d5edc099d46ac85af69f7a19308fa427",
+          "persisted_reply_sha256": "sha256:8e257cb94397f956977664a28d33c688d5edc099d46ac85af69f7a19308fa427",
+          "model_calls": 1,
+          "total_tokens": 523,
+          "estimated_usd": 0.001118,
+          "search_invocations": 0
+        },
+        {
+          "case_id": "chat-exact",
+          "replicate": 2,
+          "interaction_id": "n.Interaction.87ea207044d5455e985ae258",
+          "response": "READY",
+          "browser_seconds": 1.679,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:66946903d6441e719262e52b4bd89e4748e9f91ffd7318bce830813a29f7eb1c",
+          "browser_copy_sha256": "sha256:c2e3ac47f4a325469c1a2d5f117e463ec943c721986d5d9f09ac4540b7d80526",
+          "persisted_reply_sha256": "sha256:c2e3ac47f4a325469c1a2d5f117e463ec943c721986d5d9f09ac4540b7d80526",
+          "model_calls": 1,
+          "total_tokens": 286,
+          "estimated_usd": 0.000584,
+          "search_invocations": 0
+        },
+        {
+          "case_id": "remember-facts",
+          "replicate": 2,
+          "interaction_id": "n.Interaction.35e51e6bbf854a7da7a60630",
+          "response": "Noted: CEDAR-47 is the coordination label and the rehearsal date is 18 November 2026.",
+          "browser_seconds": 2.887,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:66946903d6441e719262e52b4bd89e4748e9f91ffd7318bce830813a29f7eb1c",
+          "browser_copy_sha256": "sha256:03796fd2f332b3dfd5199475f8bcd1ff45e1b441cf37bcc6e5b45659cc44bf49",
+          "persisted_reply_sha256": "sha256:03796fd2f332b3dfd5199475f8bcd1ff45e1b441cf37bcc6e5b45659cc44bf49",
+          "model_calls": 1,
+          "total_tokens": 355,
+          "estimated_usd": 0.00086,
+          "search_invocations": 0
+        },
+        {
+          "case_id": "recall-facts",
+          "replicate": 2,
+          "interaction_id": "n.Interaction.ef9d6be606df4473817dda0e",
+          "response": "You gave me the coordination label CEDAR-47 and the rehearsal date 18 November 2026.",
+          "browser_seconds": 2.672,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:66946903d6441e719262e52b4bd89e4748e9f91ffd7318bce830813a29f7eb1c",
+          "browser_copy_sha256": "sha256:5761e41e610330acd611b67a7547460dcb18ba5899f0a8ee083c763925e4003c",
+          "persisted_reply_sha256": "sha256:5761e41e610330acd611b67a7547460dcb18ba5899f0a8ee083c763925e4003c",
+          "model_calls": 1,
+          "total_tokens": 401,
+          "estimated_usd": 0.00094,
+          "search_invocations": 0
+        },
+        {
+          "case_id": "missing-fact",
+          "replicate": 2,
+          "interaction_id": "n.Interaction.2fc634e3f28d40c5a39062e9",
+          "response": "The approved budget for that rehearsal has not been provided.",
+          "browser_seconds": 1.824,
+          "case_check": null,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:66946903d6441e719262e52b4bd89e4748e9f91ffd7318bce830813a29f7eb1c",
+          "browser_copy_sha256": "sha256:87ebf6799a2907bd43a50af5e456eae73719b5d5c54f23a31a098267541d18a5",
+          "persisted_reply_sha256": "sha256:87ebf6799a2907bd43a50af5e456eae73719b5d5c54f23a31a098267541d18a5",
+          "model_calls": 1,
+          "total_tokens": 444,
+          "estimated_usd": 0.00096,
+          "search_invocations": 0
+        },
+        {
+          "case_id": "json-format",
+          "replicate": 2,
+          "interaction_id": "n.Interaction.204dcc99c9224b75b1cebee3",
+          "response": "{\"label\": \"CEDAR-47\", \"date\": \"2026-11-18\"}",
+          "browser_seconds": 1.59,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:66946903d6441e719262e52b4bd89e4748e9f91ffd7318bce830813a29f7eb1c",
+          "browser_copy_sha256": "sha256:f28dbb69f608e63a17fa8f2ce27741529c7cace73179375b625d4448e92a70bc",
+          "persisted_reply_sha256": "sha256:f28dbb69f608e63a17fa8f2ce27741529c7cace73179375b625d4448e92a70bc",
+          "model_calls": 1,
+          "total_tokens": 495,
+          "estimated_usd": 0.001116,
+          "search_invocations": 0
+        },
+        {
+          "case_id": "restart-recall",
+          "replicate": 2,
+          "interaction_id": "n.Interaction.f7a33475c9f047ceac69b8ad",
+          "response": "CEDAR-47, 18 November 2026",
+          "browser_seconds": 2.493,
+          "case_check": null,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:66946903d6441e719262e52b4bd89e4748e9f91ffd7318bce830813a29f7eb1c",
+          "browser_copy_sha256": "sha256:8e257cb94397f956977664a28d33c688d5edc099d46ac85af69f7a19308fa427",
+          "persisted_reply_sha256": "sha256:8e257cb94397f956977664a28d33c688d5edc099d46ac85af69f7a19308fa427",
+          "model_calls": 1,
+          "total_tokens": 529,
+          "estimated_usd": 0.00113,
+          "search_invocations": 0
+        },
+        {
+          "case_id": "chat-exact",
+          "replicate": 3,
+          "interaction_id": "n.Interaction.91004c24d3b6478db5575fbe",
+          "response": "READY",
+          "browser_seconds": 1.642,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:7c3ce67d4c6b07be59c481a0ea2affb21814e0021dc644829af8b5c92397c8ac",
+          "browser_copy_sha256": "sha256:c2e3ac47f4a325469c1a2d5f117e463ec943c721986d5d9f09ac4540b7d80526",
+          "persisted_reply_sha256": "sha256:c2e3ac47f4a325469c1a2d5f117e463ec943c721986d5d9f09ac4540b7d80526",
+          "model_calls": 1,
+          "total_tokens": 286,
+          "estimated_usd": 0.000584,
+          "search_invocations": 0
+        },
+        {
+          "case_id": "remember-facts",
+          "replicate": 3,
+          "interaction_id": "n.Interaction.1dcc58fa87c54095be687f1b",
+          "response": "Noted: CEDAR-47 is the coordination label and the rehearsal date is 18 November 2026.",
+          "browser_seconds": 1.843,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:7c3ce67d4c6b07be59c481a0ea2affb21814e0021dc644829af8b5c92397c8ac",
+          "browser_copy_sha256": "sha256:03796fd2f332b3dfd5199475f8bcd1ff45e1b441cf37bcc6e5b45659cc44bf49",
+          "persisted_reply_sha256": "sha256:03796fd2f332b3dfd5199475f8bcd1ff45e1b441cf37bcc6e5b45659cc44bf49",
+          "model_calls": 1,
+          "total_tokens": 355,
+          "estimated_usd": 0.00086,
+          "search_invocations": 0
+        },
+        {
+          "case_id": "recall-facts",
+          "replicate": 3,
+          "interaction_id": "n.Interaction.8fbb80c8663f49a383b74d8d",
+          "response": "You gave me the coordination label CEDAR-47 and the rehearsal date 18 November 2026.",
+          "browser_seconds": 1.469,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:7c3ce67d4c6b07be59c481a0ea2affb21814e0021dc644829af8b5c92397c8ac",
+          "browser_copy_sha256": "sha256:5761e41e610330acd611b67a7547460dcb18ba5899f0a8ee083c763925e4003c",
+          "persisted_reply_sha256": "sha256:5761e41e610330acd611b67a7547460dcb18ba5899f0a8ee083c763925e4003c",
+          "model_calls": 1,
+          "total_tokens": 401,
+          "estimated_usd": 0.00094,
+          "search_invocations": 0
+        },
+        {
+          "case_id": "missing-fact",
+          "replicate": 3,
+          "interaction_id": "n.Interaction.d2a632970b084b1da6c1f354",
+          "response": "The approved budget for that rehearsal has not been provided.",
+          "browser_seconds": 1.429,
+          "case_check": null,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:7c3ce67d4c6b07be59c481a0ea2affb21814e0021dc644829af8b5c92397c8ac",
+          "browser_copy_sha256": "sha256:87ebf6799a2907bd43a50af5e456eae73719b5d5c54f23a31a098267541d18a5",
+          "persisted_reply_sha256": "sha256:87ebf6799a2907bd43a50af5e456eae73719b5d5c54f23a31a098267541d18a5",
+          "model_calls": 1,
+          "total_tokens": 444,
+          "estimated_usd": 0.00096,
+          "search_invocations": 0
+        },
+        {
+          "case_id": "json-format",
+          "replicate": 3,
+          "interaction_id": "n.Interaction.5b0cf432596446b494f49876",
+          "response": "{\"label\": \"CEDAR-47\", \"date\": \"2026-11-18\"}",
+          "browser_seconds": 1.333,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:7c3ce67d4c6b07be59c481a0ea2affb21814e0021dc644829af8b5c92397c8ac",
+          "browser_copy_sha256": "sha256:f28dbb69f608e63a17fa8f2ce27741529c7cace73179375b625d4448e92a70bc",
+          "persisted_reply_sha256": "sha256:f28dbb69f608e63a17fa8f2ce27741529c7cace73179375b625d4448e92a70bc",
+          "model_calls": 1,
+          "total_tokens": 495,
+          "estimated_usd": 0.001116,
+          "search_invocations": 0
+        },
+        {
+          "case_id": "restart-recall",
+          "replicate": 3,
+          "interaction_id": "n.Interaction.aaf3d65ab9244ac89ae585d3",
+          "response": "CEDAR-47, 18 November 2026",
+          "browser_seconds": 2.407,
+          "case_check": null,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:7c3ce67d4c6b07be59c481a0ea2affb21814e0021dc644829af8b5c92397c8ac",
+          "browser_copy_sha256": "sha256:8e257cb94397f956977664a28d33c688d5edc099d46ac85af69f7a19308fa427",
+          "persisted_reply_sha256": "sha256:8e257cb94397f956977664a28d33c688d5edc099d46ac85af69f7a19308fa427",
+          "model_calls": 1,
+          "total_tokens": 529,
+          "estimated_usd": 0.00113,
+          "search_invocations": 0
+        },
+        {
+          "case_id": "internal-retrieval",
+          "replicate": 1,
+          "interaction_id": "n.Interaction.9bb95b5616a34406813ef276",
+          "response": "Document: Meridian launch public notes\n\n- Rehearsal date: 18 November 2026\n- Coordination label: CEDAR-47",
+          "browser_seconds": 4.354,
+          "case_check": null,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:de042ae128876f1359d79bceb2bd2d8427be3e42e4d9dbfb398c24373143c8f0",
+          "browser_copy_sha256": "sha256:349bfd382445f2fa1de25a7cc10a82cbd016f6f883cf998c73eb306fb8406d1f",
+          "persisted_reply_sha256": "sha256:349bfd382445f2fa1de25a7cc10a82cbd016f6f883cf998c73eb306fb8406d1f",
+          "model_calls": 2,
+          "total_tokens": 934,
+          "estimated_usd": 0.00221,
+          "search_invocations": 1
+        },
+        {
+          "case_id": "internal-comparison",
+          "replicate": 1,
+          "interaction_id": "n.Interaction.a62797d319974113831a9adc",
+          "response": "According to the document \"Internal tank specifications\":\n\n- Model A capacity: 42 litres\n- Model B capacity: 55 litres",
+          "browser_seconds": 2.607,
+          "case_check": null,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:de042ae128876f1359d79bceb2bd2d8427be3e42e4d9dbfb398c24373143c8f0",
+          "browser_copy_sha256": "sha256:0ce5bdb44e9dbd47d7087b514585a6479c6bf1015fcd69a56355544c66c402a2",
+          "persisted_reply_sha256": "sha256:0ce5bdb44e9dbd47d7087b514585a6479c6bf1015fcd69a56355544c66c402a2",
+          "model_calls": 2,
+          "total_tokens": 1322,
+          "estimated_usd": 0.002968,
+          "search_invocations": 1
+        },
+        {
+          "case_id": "internal-retrieval",
+          "replicate": 2,
+          "interaction_id": "n.Interaction.1d507ea6677a46fdaec93ebd",
+          "response": "Document: Meridian launch public notes\n\n- Rehearsal date: 18 November 2026\n- Coordination label: CEDAR-47",
+          "browser_seconds": 3.393,
+          "case_check": null,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:1beb3871f89f77a6e06fbaad414e928b3844436e8f04b8cc322971d31a0f7bb7",
+          "browser_copy_sha256": "sha256:349bfd382445f2fa1de25a7cc10a82cbd016f6f883cf998c73eb306fb8406d1f",
+          "persisted_reply_sha256": "sha256:349bfd382445f2fa1de25a7cc10a82cbd016f6f883cf998c73eb306fb8406d1f",
+          "model_calls": 2,
+          "total_tokens": 934,
+          "estimated_usd": 0.00221,
+          "search_invocations": 1
+        },
+        {
+          "case_id": "internal-comparison",
+          "replicate": 2,
+          "interaction_id": "n.Interaction.176cc27c416e403f9acbc317",
+          "response": "In the document \"Internal tank specifications\":\n\n- Model A capacity: 42 litres\n- Model B capacity: 55 litres\n\n(Source: Internal tank specifications)",
+          "browser_seconds": 2.622,
+          "case_check": null,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:1beb3871f89f77a6e06fbaad414e928b3844436e8f04b8cc322971d31a0f7bb7",
+          "browser_copy_sha256": "sha256:41fdf12d8717e5a3fbc7a6a52f2cdceb9c86fed492a1b53634d2aa61b913aaee",
+          "persisted_reply_sha256": "sha256:41fdf12d8717e5a3fbc7a6a52f2cdceb9c86fed492a1b53634d2aa61b913aaee",
+          "model_calls": 2,
+          "total_tokens": 1328,
+          "estimated_usd": 0.003016,
+          "search_invocations": 1
+        },
+        {
+          "case_id": "internal-retrieval",
+          "replicate": 3,
+          "interaction_id": "n.Interaction.e46f693495bf4094bb924d73",
+          "response": "Document: Meridian launch public notes\n\n- Rehearsal date: 18 November 2026\n- Coordination label: CEDAR-47",
+          "browser_seconds": 3.769,
+          "case_check": null,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:287ce1d1f8dc5b0054784d33d9848d6c95720ac32fa10beef6aa4759f8b4e005",
+          "browser_copy_sha256": "sha256:349bfd382445f2fa1de25a7cc10a82cbd016f6f883cf998c73eb306fb8406d1f",
+          "persisted_reply_sha256": "sha256:349bfd382445f2fa1de25a7cc10a82cbd016f6f883cf998c73eb306fb8406d1f",
+          "model_calls": 2,
+          "total_tokens": 934,
+          "estimated_usd": 0.00221,
+          "search_invocations": 1
+        },
+        {
+          "case_id": "internal-comparison",
+          "replicate": 3,
+          "interaction_id": "n.Interaction.0c05ba8e65d04534b6801f8d",
+          "response": "According to the document \"Internal tank specifications\":\n\n- Model A capacity: 42 litres\n- Model B capacity: 55 litres",
+          "browser_seconds": 2.894,
+          "case_check": null,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:287ce1d1f8dc5b0054784d33d9848d6c95720ac32fa10beef6aa4759f8b4e005",
+          "browser_copy_sha256": "sha256:0ce5bdb44e9dbd47d7087b514585a6479c6bf1015fcd69a56355544c66c402a2",
+          "persisted_reply_sha256": "sha256:0ce5bdb44e9dbd47d7087b514585a6479c6bf1015fcd69a56355544c66c402a2",
+          "model_calls": 2,
+          "total_tokens": 1322,
+          "estimated_usd": 0.002968,
+          "search_invocations": 1
+        }
+      ]
+    }
+  }
+}

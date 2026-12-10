@@ -53,10 +53,155 @@ def distribution(values: list[float | int]) -> dict[str, Any] | None:
     }
 
 
+def reviewed_comparison(
+    manifest: dict[str, Any], implementations: dict[str, Any], review: dict[str, Any]
+) -> dict[str, Any]:
+    """Score only paired, independently reviewed, provider-backed browser turns."""
+    import hashlib
+
+    if set(implementations) != {"legacy", "native"}:
+        raise ValueError("Comparison requires both frozen workload implementations")
+    if not isinstance(review.get("reviewer"), str) or not review["reviewer"].strip():
+        raise ValueError("Independent workload review requires an attributed reviewer")
+    if (
+        not isinstance(review.get("protocol_evidence"), str)
+        or not review["protocol_evidence"].strip()
+    ):
+        raise ValueError("Comparison requires evidence of matched workload conditions")
+    transports = review.get("transports")
+    if (
+        not isinstance(transports, dict)
+        or set(transports) != set(implementations)
+        or any(
+            not isinstance(value, str) or not value.strip()
+            for value in transports.values()
+        )
+    ):
+        raise ValueError("Record each implementation's observed provider transport")
+    expected = manifest["measured_turns_per_implementation"]
+    cases = {c["id"]: c for c in manifest["cases"]}
+    adjudications = {}
+    for row in review["verdicts"]:
+        key = (row["implementation"], row["interaction_id"])
+        if (
+            key in adjudications
+            or key[0] not in implementations
+            or type(row.get("success")) is not bool
+        ):
+            raise ValueError("Invalid or duplicate workload verdict")
+        adjudications[key] = row
+
+    scores = {}
+    pairs = {}
+    reviewed_turns = 0
+    for label, run in implementations.items():
+        passed = {}
+        for record in run["records"]:
+            key = (label, record["interaction_id"])
+            verdict = adjudications.pop(key, None)
+            if verdict is None:
+                continue
+            response = record.get("response") or ""
+            digest = hashlib.sha256(response.encode()).hexdigest()
+            if (
+                verdict.get("response_sha256") != digest
+                or verdict.get("case_id") != record["case_id"]
+                or type(verdict.get("replicate")) is not int
+                or verdict["replicate"] != record["replicate"]
+            ):
+                raise ValueError(
+                    "Workload verdict does not match its persisted response"
+                )
+            reviewed_turns += 1
+            if not verdict["success"]:
+                continue
+            if (
+                record["case_check"] is False
+                or not record["emitted"]
+                or not record["closed"]
+                or not response
+                or record["rendered_reply"] != response
+                or not record["models_recorded"]
+                or not record["model_receipt_count"]
+                or record["browser_seconds"] is None
+                or type(record["usage"].get("total_tokens")) is not int
+                or record["usage"]["total_tokens"] <= 0
+            ):
+                raise ValueError(
+                    "Successful workload verdict requires complete matching evidence"
+                )
+            passed[(record["case_id"], record["replicate"])] = record
+        pairs[label] = passed
+        scores[label] = {
+            "successful_turns": len(passed),
+            "required_turns": expected,
+            "success_rate": len(passed) / expected,
+        }
+    if adjudications:
+        raise ValueError("Workload verdict refers to an unobserved Interaction")
+    common = sorted(pairs["legacy"].keys() & pairs["native"].keys())
+    matched_models = all(
+        pairs["legacy"][key]["models_recorded"]
+        == pairs["native"][key]["models_recorded"]
+        for key in common
+    )
+    result = {
+        "reviewer": review["reviewer"],
+        "protocol_evidence": review["protocol_evidence"],
+        "reviewed_turns": reviewed_turns,
+        "required_reviews": 2 * expected,
+        "paired_successes": len(common),
+        "success": scores,
+        "evaluable": False,
+    }
+    result["paired_models_match"] = matched_models
+    result["transports"] = transports
+    if reviewed_turns != 2 * expected:
+        return result
+    for label in pairs:
+        for case, replicate in pairs[label]:
+            dependency = cases[case].get("depends_on")
+            if dependency:
+                earlier = pairs[label].get((dependency, replicate))
+                session = pairs[label][(case, replicate)]["session_id"]
+                if not session or earlier is None or earlier["session_id"] != session:
+                    raise ValueError(
+                        "Dependent workload result lacks its successful session predecessor"
+                    )
+    if not common or not matched_models or transports["legacy"] != transports["native"]:
+        return result
+    # Both distributions cover exactly the same scenario and replicate identities.
+    stats = {}
+    for label in pairs:
+        rows = [pairs[label][identity] for identity in common]
+        stats[label] = {
+            "browser_seconds": distribution([r["browser_seconds"] for r in rows]),
+            "tokens": distribution([r["usage"]["total_tokens"] for r in rows]),
+        }
+    latency_ratio = (
+        stats["native"]["browser_seconds"]["p95_nearest_rank"]
+        / stats["legacy"]["browser_seconds"]["p95_nearest_rank"]
+    )
+    token_ratio = (
+        stats["native"]["tokens"]["median"] / stats["legacy"]["tokens"]["median"]
+    )
+    result.update(
+        evaluable=True,
+        paired_distributions=stats,
+        p95_latency_ratio=latency_ratio,
+        median_token_ratio=token_ratio,
+        latency_target_met=latency_ratio <= 1.2,
+        token_target_met=token_ratio <= 1.1,
+        success_target_met=scores["native"]["success_rate"] >= 0.95,
+    )
+    return result
+
+
 def build_report(
     manifest: dict[str, Any],
     exports: dict[str, list[dict[str, Any]]],
     observations: list[dict[str, Any]],
+    review: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Correlate every UI observation with its exact persisted Interaction."""
     cases = {case["id"]: case for case in manifest["cases"]}
@@ -72,7 +217,7 @@ def build_report(
         "schema": "jvagent.harness-workload-report/v1",
         "independent_quality_review": "pending",
         "optimization_gate_evaluable": False,
-        "latency_scope": "Persisted backend Interaction duration, not browser end-to-end latency",
+        "latency_scope": "Backend duration from the Interaction and browser duration from the supplied UI observation, when available",
         "implementations": {},
     }
     for label, rows in exports.items():
@@ -91,13 +236,22 @@ def build_report(
             ):
                 raise ValueError("Duplicate scenario or Interaction observation")
             case = cases[identity[0]]
-            if not 1 <= identity[1] <= repeats:
+            if type(identity[1]) is not int or not 1 <= identity[1] <= repeats:
                 raise ValueError("Replicate is outside the frozen workload")
             context = indexed[observation["interaction_id"]]
             if context.get("utterance") != case["prompt"]:
                 raise ValueError("UI observation does not match the persisted prompt")
             if not observation.get("visible"):
                 raise ValueError("Missing browser observation")
+            seconds = observation.get("browser_seconds")
+            if seconds is not None and (
+                type(seconds) not in (int, float)
+                or not math.isfinite(seconds)
+                or seconds <= 0
+            ):
+                raise ValueError(
+                    "Browser duration must be a finite positive measurement"
+                )
             identities.add(identity)
             interaction_ids.add(observation["interaction_id"])
             start, end = context.get("started_at"), context.get("completed_at")
@@ -125,8 +279,17 @@ def build_report(
                     "emitted": context.get("emitted"),
                     "case_check": check_case(case, context),
                     "backend_seconds": elapsed,
+                    "browser_seconds": seconds,
+                    "rendered_reply": observation.get("rendered_reply"),
                     "usage": usage,
-                    "models_recorded": sorted({r["model"] for r in receipts}),
+                    "models_recorded": (
+                        sorted({r["model"] for r in receipts if r.get("model")})
+                        if all(
+                            isinstance(r.get("model"), str) and r["model"].strip()
+                            for r in receipts
+                        )
+                        else []
+                    ),
                     "model_receipt_count": len(receipts),
                     "native_run": context.get("native_run"),
                     "native_snapshots": len(
@@ -186,6 +349,15 @@ def build_report(
             "cost_provenance": "Estimates, not provider invoices; missing usage remains missing in each record",
             "records": records,
         }
+    if review is not None:
+        comparison = reviewed_comparison(manifest, result["implementations"], review)
+        result["reviewed_comparison"] = comparison
+        result["optimization_gate_evaluable"] = comparison["evaluable"]
+        result["independent_quality_review"] = (
+            "adjudicated"
+            if comparison["reviewed_turns"] == comparison["required_reviews"]
+            else "partial"
+        )
     return result
 
 
@@ -195,6 +367,11 @@ def main() -> None:
     parser.add_argument("--legacy-export", type=Path, required=True)
     parser.add_argument("--native-export", type=Path, required=True)
     parser.add_argument("--ui-observations", type=Path, required=True)
+    parser.add_argument(
+        "--review",
+        type=Path,
+        help="Attributable adjudications for the exact rendered and persisted responses",
+    )
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     report = build_report(
@@ -204,6 +381,7 @@ def main() -> None:
             "native": json.loads(args.native_export.read_text()),
         },
         json.loads(args.ui_observations.read_text()),
+        json.loads(args.review.read_text()) if args.review else None,
     )
     args.output.write_text(json.dumps(report, indent=2) + "\n")
     for label, data in report["implementations"].items():

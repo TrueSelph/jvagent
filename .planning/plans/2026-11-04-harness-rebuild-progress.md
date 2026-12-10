@@ -2,6 +2,8 @@
 
 [Reference Orchestrator cutover and rollback rehearsal](2026-12-10-reference-harness-cutover.md) records the script policy, model-service settings, retained conversation and remaining release gates.
 
+The [December workload sample](2026-12-10-workload-browser-sample.md) records 48 browser turns across conversation and retrieval, with the complete release comparison pending.
+
 The [December integration review](../reviews/2026-12-10-pr260-harness-integration.md)
 records the PR #262 repairs, browser evidence and remaining W0–W6 gates.
 Earlier work includes [native PageIndex Action admission](2026-11-07-native-model-service-boundary.md).

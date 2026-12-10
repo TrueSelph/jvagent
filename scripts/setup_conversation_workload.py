@@ -14,12 +14,20 @@ from dotenv import dotenv_values
 
 
 def create_fixture(
-    directory: Path, implementation: str, key_env: Path, dsn_file: Path
+    directory: Path,
+    implementation: str,
+    key_env: Path,
+    dsn_file: Path,
+    *,
+    group: str = "conversation",
+    match_chat_transport: bool = False,
 ) -> None:
     """Write the frozen declarations and private credentials into a new directory."""
     fixtures = Path(__file__).resolve().parents[1] / ".planning" / "fixtures"
     declarations = yaml.safe_load((fixtures / "conversation-apps.yaml").read_text())
     selected = declarations[implementation]
+    if group not in {"conversation", "retrieval"}:
+        raise ValueError("Unsupported workload fixture group")
     key = dotenv_values(key_env).get("OPENAI_API_KEY")
     dsn = dsn_file.read_text().strip()
     if not key or not dsn.startswith(("postgres://", "postgresql://")):
@@ -29,11 +37,44 @@ def create_fixture(
     directory = directory.resolve()
     directory.mkdir(parents=True, exist_ok=False)
     agent_dir = directory / "agents" / "jvagent" / "bench"
-    skill_dir = agent_dir / "skills" / "conversation"
+    skill_dir = agent_dir / "skills" / group
     skill_dir.mkdir(parents=True)
-    (skill_dir / "SKILL.md").write_text(
-        (fixtures / "conversation-SKILL.md").read_text()
-    )
+    (skill_dir / "SKILL.md").write_text((fixtures / f"{group}-SKILL.md").read_text())
+    if match_chat_transport and implementation == "native":
+        selected["agent"]["actions"][0]["context"]["model"] = "openai-chat:gpt-4.1"
+    if group == "retrieval":
+        actions = selected["agent"]["actions"]
+        owner = actions[0]["context"]
+        if implementation == "legacy":
+            owner.update(skills=[group], auto_start_skills_on_new_user=[group])
+            actions.append(
+                {
+                    "action": "jvagent/pageindex_action",
+                    "context": {"enabled": True, "strategy": "direct"},
+                }
+            )
+        else:
+            owner.update(skill_directory=str(skill_dir), model="openai-chat:gpt-4.1")
+            actions.append(
+                {
+                    "action": "jvagent/pageindex_read",
+                    "context": {
+                        "enabled": True,
+                        "strategy": "direct",
+                        "native_markdown_ingestion": True,
+                    },
+                }
+            )
+        workload = yaml.safe_load((fixtures / "harness-workload-v1.yaml").read_text())
+        documents = directory / "seed-documents"
+        documents.mkdir()
+        for case_id, title in (
+            ("meridian-public-note", "Meridian launch public notes"),
+            ("tank-specifications", "Internal tank specifications"),
+        ):
+            (documents / f"{title}.md").write_text(
+                f"# {title}\n\n{workload['fixtures'][case_id]}\n"
+            )
     (directory / "app.yaml").write_text(
         yaml.safe_dump(selected["app"], sort_keys=False)
     )
@@ -73,8 +114,23 @@ def main() -> None:
     parser.add_argument("directory", type=Path)
     parser.add_argument("--key-env", type=Path, required=True)
     parser.add_argument("--dsn-file", type=Path, required=True)
+    parser.add_argument(
+        "--group", choices=("conversation", "retrieval"), default="conversation"
+    )
+    parser.add_argument(
+        "--match-chat-transport",
+        action="store_true",
+        help="Use OpenAI Chat Completions on both conversation fixtures",
+    )
     args = parser.parse_args()
-    create_fixture(args.directory, args.implementation, args.key_env, args.dsn_file)
+    create_fixture(
+        args.directory,
+        args.implementation,
+        args.key_env,
+        args.dsn_file,
+        group=args.group,
+        match_chat_transport=args.match_chat_transport,
+    )
     print(
         f"Created {args.implementation} fixture at {args.directory}; credentials are in its private .env"
     )

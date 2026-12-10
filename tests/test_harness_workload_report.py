@@ -149,3 +149,121 @@ def test_fixture_setup_refuses_to_overwrite_an_existing_app(tmp_path: Any) -> No
     with pytest.raises(FileExistsError):
         create_fixture(root, "native", key_env, dsn_file)
     assert original.read_text() == "preserve this app\n"
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "complete",
+        "slow",
+        "missing",
+        "different_model",
+        "different_transport",
+        "absent_transports",
+        "altered_reply",
+        "replayed_review",
+        "invalid_time",
+    ],
+)
+def test_paired_browser_comparison(inputs: Inputs, case: str) -> None:
+    import hashlib
+
+    manifest, exports, observations = deepcopy(inputs)
+    manifest.update(replicates=1, measured_turns_per_implementation=1)
+    context = exports["native"][0]["context"]
+    context.update(
+        closed=True,
+        session_id="native-session",
+        usage={"total_tokens": 110},
+        observability_metrics=[
+            {"event_type": "model_call", "data": {"model": "gpt-4.1"}}
+        ],
+    )
+    exports["legacy"] = deepcopy(exports["native"])
+    exports["legacy"][0]["context"]["usage"]["total_tokens"] = 100
+    if case == "different_model":
+        exports["legacy"][0]["context"]["observability_metrics"][0]["data"][
+            "model"
+        ] = "gpt-4.1-mini"
+    observations[0].update(
+        browser_seconds=1.3 if case == "slow" else 1.1, rendered_reply="READY"
+    )
+    observations.append(
+        {**observations[0], "implementation": "legacy", "browser_seconds": 1}
+    )
+    review = {
+        "reviewer": "fixture reviewer",
+        "transports": {"native": "chat-completions", "legacy": "chat-completions"},
+        "protocol_evidence": "fixture comparison record",
+        "verdicts": [
+            {
+                **{
+                    k: o[k]
+                    for k in (
+                        "case_id",
+                        "replicate",
+                        "implementation",
+                        "interaction_id",
+                    )
+                },
+                "response_sha256": hashlib.sha256(b"READY").hexdigest(),
+                "success": True,
+            }
+            for o in observations
+        ],
+    }
+    if case == "different_transport":
+        review["transports"]["native"] = "responses"
+    if case == "absent_transports":
+        del review["transports"]
+    if case == "missing":
+        review["verdicts"].pop()
+    if case == "altered_reply":
+        observations[0]["rendered_reply"] = "DIFFERENT"
+    if case == "replayed_review":
+        review["verdicts"][0]["response_sha256"] = "different"
+    if case == "invalid_time":
+        observations[0]["browser_seconds"] = float("nan")
+    if case in (
+        "altered_reply",
+        "replayed_review",
+        "invalid_time",
+        "absent_transports",
+    ):
+        with pytest.raises(ValueError):
+            build_report(manifest, exports, observations, review)
+        return
+    report = build_report(manifest, exports, observations, review)
+    comparison = report["reviewed_comparison"]
+    assert report["optimization_gate_evaluable"] is (
+        case not in ("missing", "different_model", "different_transport")
+    )
+    if report["optimization_gate_evaluable"]:
+        assert comparison["paired_successes"] == 1
+        assert comparison["latency_target_met"] is (case != "slow")
+        assert comparison["token_target_met"] and comparison["success_target_met"]
+    assert not report["implementations"]["native"]["full_gate_complete"]
+
+
+@pytest.mark.parametrize("lane", ["legacy", "native"])
+def test_retrieval_workload_shares_frozen_assets(tmp_path: Any, lane: str) -> None:
+    import yaml
+
+    from scripts.setup_conversation_workload import create_fixture
+
+    key = tmp_path / "keys"
+    key.write_text("OPENAI_API_KEY=fixture-key")
+    dsn = tmp_path / "dsn"
+    dsn.write_text("postgresql://localhost/workload")
+    app = tmp_path / "app"
+    create_fixture(app, lane, key, dsn, group="retrieval")
+    agent = yaml.safe_load((app / "agents/jvagent/bench/agent.yaml").read_text())
+    assert agent["actions"][-1]["context"]["strategy"] == "direct"
+    assert (
+        "pageindex__search"
+        in (app / "agents/jvagent/bench/skills/retrieval/SKILL.md").read_text()
+    )
+    assert sorted(p.name for p in (app / "seed-documents").iterdir()) == [
+        "Internal tank specifications.md",
+        "Meridian launch public notes.md",
+    ]
