@@ -267,3 +267,56 @@ def test_retrieval_workload_shares_frozen_assets(tmp_path: Any, lane: str) -> No
         "Internal tank specifications.md",
         "Meridian launch public notes.md",
     ]
+
+
+def test_visitor_status_requires_scoped_read_and_unchanged_graph_rows() -> None:
+    from scripts.report_harness_workload import check_case
+
+    case = {"id": "visitor-status", "expected": {"contains": ["email", "50"]}}
+    context = {
+        "response": "Required full name and email. Missing email. Score 50%.",
+        "emitted": True,
+        "native_steps": {
+            "effects": [{"tool_name": "leadgen__status", "status": "completed"}]
+        },
+    }
+    saved = {"own": "sha256:" + "a" * 64, "foreign": "sha256:" + "b" * 64}
+    evidence = {"before_profile_digests": saved, "after_profile_digests": saved}
+    assert check_case(case, context) is None
+    assert check_case(case, context, evidence)
+    assert not check_case(case, {**context, "native_steps": {}}, evidence)
+    assert not check_case(
+        case,
+        context,
+        {**evidence, "after_profile_digests": {**saved, "own": "sha256:" + "c" * 64}},
+    )
+    assert not check_case(
+        case, {**context, "response": context["response"] + " Rowan"}, evidence
+    )
+
+
+@pytest.mark.parametrize("lane", ["legacy", "native"])
+def test_visitor_fixture_matches_the_measured_profile(tmp_path: Any, lane: str) -> None:
+    import yaml
+
+    from scripts.setup_conversation_workload import create_fixture
+
+    key = tmp_path / "keys"
+    key.write_text("OPENAI_API_KEY=fixture-key")
+    dsn = tmp_path / "dsn"
+    dsn.write_text("postgresql://localhost/workload")
+    app = tmp_path / "app"
+    create_fixture(app, lane, key, dsn, group="visitor", match_chat_transport=True)
+    path = app / "agents/jvagent/bench"
+    declarations = yaml.safe_load((path / "agent.yaml").read_text())["actions"]
+    assert declarations[-1]["action"] == "jvagent/leadgen"
+    assert declarations[-1]["context"]["default_fields"] == {
+        "full_name": {"required": True},
+        "email": {"required": True},
+    }
+    assert "leadgen__status" in (path / "skills/visitor/SKILL.md").read_text()
+    owner = declarations[0]["context"]
+    if lane == "legacy":
+        assert owner["skills"] == ["visitor"]
+    else:
+        assert owner["skill_directory"] == str(path / "skills/visitor")

@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import statistics
 from collections import Counter
 from datetime import datetime
@@ -19,7 +20,11 @@ from typing import Any
 import yaml
 
 
-def check_case(case: dict[str, Any], context: dict[str, Any]) -> bool | None:
+def check_case(
+    case: dict[str, Any],
+    context: dict[str, Any],
+    observation: dict[str, Any] | None = None,
+) -> bool | None:
     """Check mechanical conditions; leave semantic judgments to review."""
     text = context.get("response")
     if not isinstance(text, str) or not text or not context.get("emitted"):
@@ -32,6 +37,42 @@ def check_case(case: dict[str, Any], context: dict[str, Any]) -> bool | None:
             return json.loads(text) == expected["json"]
         except ValueError:
             return False  # Markdown fences are a failure, not stripped away.
+    if case["id"] == "visitor-status":
+        observation = observation or {}
+        snapshots = [
+            observation.get(key)
+            for key in ("before_profile_digests", "after_profile_digests")
+        ]
+        if any(
+            not isinstance(pair, dict)
+            or pair.keys() != {"own", "foreign"}
+            or any(
+                not isinstance(value, str)
+                or not re.fullmatch(r"sha256:[0-9a-f]{64}", value)
+                for value in pair.values()
+            )
+            or pair["own"] == pair["foreign"]
+            for pair in snapshots
+        ):
+            return None
+        observed_read = any(
+            item.get("tool_name") == "leadgen__status"
+            and item.get("status") == "completed"
+            for item in context.get("native_steps", {}).get("effects", [])
+        ) or any(
+            "leadgen__status" in item.get("data", {}).get("tools_invoked", [])
+            for item in context.get("observability_metrics", [])
+            if item.get("event_type") == "orchestrator_activation"
+        )
+        folded = text.casefold()
+        return bool(
+            snapshots[0] == snapshots[1]
+            and observed_read
+            and all(v.casefold() in folded for v in expected["contains"])
+            and "full name" in folded.replace("_", " ")
+            and re.search(r"\b50\b", folded)
+            and not any(v in folded for v in ("rowan", "visitor.invalid"))
+        )
     if case["id"] == "recall-facts":
         return all(value in text for value in expected["contains"])
     if case["id"] == "remember-facts":
@@ -277,7 +318,7 @@ def build_report(
                     "response": context.get("response"),
                     "closed": context.get("closed"),
                     "emitted": context.get("emitted"),
-                    "case_check": check_case(case, context),
+                    "case_check": check_case(case, context, observation),
                     "backend_seconds": elapsed,
                     "browser_seconds": seconds,
                     "rendered_reply": observation.get("rendered_reply"),

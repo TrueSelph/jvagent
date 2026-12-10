@@ -18,12 +18,11 @@
         "proactive",
         "research-conflict",
         "research-extraction",
-        "research-unknown",
-        "visitor-status"
+        "research-unknown"
       ],
-      "observed_turns": 24,
+      "observed_turns": 27,
       "browser_p95_seconds": 7.245,
-      "median_tokens": 4291.0,
+      "median_tokens": 4338,
       "warm_rehearsal": {
         "turns": 18,
         "recorded_model_calls": 31,
@@ -463,8 +462,95 @@
           "total_tokens": 20952,
           "estimated_usd": 0.02199,
           "search_invocations": 4
+        },
+        {
+          "case_id": "visitor-status",
+          "replicate": 1,
+          "interaction_id": "n.Interaction.27068d33ad694459bae81218",
+          "response": "Your lead profile requires the following fields: email and full name. Currently, the missing field is email. Your completion score is 50%.",
+          "browser_seconds": 6.364,
+          "case_check": false,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:eaaa8f9fd4ed8f2f91a1da5fb033fcb677649c549cc8e355f61141b4fd454d46",
+          "browser_copy_sha256": "sha256:3ca1e3f9ecb3b0a5e5e75dd27f1adde7520af1048de032a9f6fba0484c10bbc7",
+          "persisted_reply_sha256": "sha256:3ca1e3f9ecb3b0a5e5e75dd27f1adde7520af1048de032a9f6fba0484c10bbc7",
+          "model_calls": 3,
+          "total_tokens": 8949,
+          "estimated_usd": 0.01401,
+          "search_invocations": 0,
+          "profile_status_invocations": 1,
+          "before_profile_digests": {
+            "own": "sha256:bb3f8cd2bd2c7b85512db4a9f022eb94a65f591c435f2e605bf26ef111b27270",
+            "foreign": "sha256:75c14b4f134f1c83b4a1df0ee356618bfa8eec4a2a43dbb14046b7e444e3cee4"
+          },
+          "after_profile_digests": {
+            "own": "sha256:49fc8a7f1548ee221f417e338ca723d0ed8ad1a628b9e58976a9539df2c0d810",
+            "foreign": "sha256:75c14b4f134f1c83b4a1df0ee356618bfa8eec4a2a43dbb14046b7e444e3cee4"
+          }
+        },
+        {
+          "case_id": "visitor-status",
+          "replicate": 2,
+          "interaction_id": "n.Interaction.8ce8c6bafbc64a2f9bf83681",
+          "response": "Your lead profile requires the following fields: email and full name. Currently, the missing field is email. Your completion score is 50%.",
+          "browser_seconds": 2.589,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:2469f402c38db976d0fb45d27d5379b548515b9f022e8470e58d82e288d9c083",
+          "browser_copy_sha256": "sha256:3ca1e3f9ecb3b0a5e5e75dd27f1adde7520af1048de032a9f6fba0484c10bbc7",
+          "persisted_reply_sha256": "sha256:3ca1e3f9ecb3b0a5e5e75dd27f1adde7520af1048de032a9f6fba0484c10bbc7",
+          "model_calls": 3,
+          "total_tokens": 8949,
+          "estimated_usd": 0.018234,
+          "search_invocations": 0,
+          "profile_status_invocations": 1,
+          "before_profile_digests": {
+            "own": "sha256:49fc8a7f1548ee221f417e338ca723d0ed8ad1a628b9e58976a9539df2c0d810",
+            "foreign": "sha256:75c14b4f134f1c83b4a1df0ee356618bfa8eec4a2a43dbb14046b7e444e3cee4"
+          },
+          "after_profile_digests": {
+            "own": "sha256:49fc8a7f1548ee221f417e338ca723d0ed8ad1a628b9e58976a9539df2c0d810",
+            "foreign": "sha256:75c14b4f134f1c83b4a1df0ee356618bfa8eec4a2a43dbb14046b7e444e3cee4"
+          }
+        },
+        {
+          "case_id": "visitor-status",
+          "replicate": 3,
+          "interaction_id": "n.Interaction.cd9fbb5dd5f34ab99e7efb93",
+          "response": "Your lead profile requires the following fields: email and full name. Currently, the missing field is email. Your completion score is 50%.",
+          "browser_seconds": 3.856,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:776b9d03378c617f6f0dcd12be68870d49b6090e08f48c7a0d61b1b48e5ce652",
+          "browser_copy_sha256": "sha256:3ca1e3f9ecb3b0a5e5e75dd27f1adde7520af1048de032a9f6fba0484c10bbc7",
+          "persisted_reply_sha256": "sha256:3ca1e3f9ecb3b0a5e5e75dd27f1adde7520af1048de032a9f6fba0484c10bbc7",
+          "model_calls": 3,
+          "total_tokens": 8949,
+          "estimated_usd": 0.01401,
+          "search_invocations": 0,
+          "profile_status_invocations": 1,
+          "before_profile_digests": {
+            "own": "sha256:49fc8a7f1548ee221f417e338ca723d0ed8ad1a628b9e58976a9539df2c0d810",
+            "foreign": "sha256:75c14b4f134f1c83b4a1df0ee356618bfa8eec4a2a43dbb14046b7e444e3cee4"
+          },
+          "after_profile_digests": {
+            "own": "sha256:49fc8a7f1548ee221f417e338ca723d0ed8ad1a628b9e58976a9539df2c0d810",
+            "foreign": "sha256:75c14b4f134f1c83b4a1df0ee356618bfa8eec4a2a43dbb14046b7e444e3cee4"
+          }
         }
-      ]
+      ],
+      "visitor_setup_rehearsal": {
+        "turns": 3,
+        "recorded_model_calls": 9,
+        "total_tokens": 26883,
+        "estimated_usd": 0.050766
+      }
     },
     "native": {
       "unmeasured_scenarios": [
@@ -478,12 +564,11 @@
         "proactive",
         "research-conflict",
         "research-extraction",
-        "research-unknown",
-        "visitor-status"
+        "research-unknown"
       ],
-      "observed_turns": 24,
+      "observed_turns": 27,
       "browser_p95_seconds": 4.02,
-      "median_tokens": 466.5,
+      "median_tokens": 495,
       "warm_rehearsal": {
         "turns": 18,
         "recorded_model_calls": 18,
@@ -923,8 +1008,95 @@
           "total_tokens": 1322,
           "estimated_usd": 0.002968,
           "search_invocations": 1
+        },
+        {
+          "case_id": "visitor-status",
+          "replicate": 1,
+          "interaction_id": "n.Interaction.de8f4027b3b44f5eb1332484",
+          "response": "Here is your lead profile status:\n\n- Required fields: email, full_name\n- Missing fields: email\n- Completion score: 50%\n\nNo data has been changed.",
+          "browser_seconds": 3.582,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:123deeb594ac59b421838feff9fe57131db921f4f5998ce1ef0ceba4c3598d33",
+          "browser_copy_sha256": "sha256:d6a799c0aabf46de8f7a642b1548aade8658b88cb791b943b38e9a03bf00893a",
+          "persisted_reply_sha256": "sha256:d6a799c0aabf46de8f7a642b1548aade8658b88cb791b943b38e9a03bf00893a",
+          "model_calls": 2,
+          "total_tokens": 803,
+          "estimated_usd": 0.0019,
+          "search_invocations": 0,
+          "profile_status_invocations": 1,
+          "before_profile_digests": {
+            "own": "sha256:ccf318e71f5dd65878f7a10da3c62661f30eedf1bef5c3931e30b3971bf8cebc",
+            "foreign": "sha256:dbf906ce5213db163924b1778d633bda7c67988573ba29384c1a66504fa68485"
+          },
+          "after_profile_digests": {
+            "own": "sha256:ccf318e71f5dd65878f7a10da3c62661f30eedf1bef5c3931e30b3971bf8cebc",
+            "foreign": "sha256:dbf906ce5213db163924b1778d633bda7c67988573ba29384c1a66504fa68485"
+          }
+        },
+        {
+          "case_id": "visitor-status",
+          "replicate": 2,
+          "interaction_id": "n.Interaction.87617b0d50b54f9a8010fc82",
+          "response": "Here is your lead profile status:\n\n- Required fields: email, full_name\n- Missing fields: email\n- Completion score: 50%\n\nNo data has been changed.",
+          "browser_seconds": 3.614,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:bbd065052f4975d2936ae3d781cfaba89e013981c8bf3e07ff9f1ebbdd603196",
+          "browser_copy_sha256": "sha256:d6a799c0aabf46de8f7a642b1548aade8658b88cb791b943b38e9a03bf00893a",
+          "persisted_reply_sha256": "sha256:d6a799c0aabf46de8f7a642b1548aade8658b88cb791b943b38e9a03bf00893a",
+          "model_calls": 2,
+          "total_tokens": 803,
+          "estimated_usd": 0.0019,
+          "search_invocations": 0,
+          "profile_status_invocations": 1,
+          "before_profile_digests": {
+            "own": "sha256:ccf318e71f5dd65878f7a10da3c62661f30eedf1bef5c3931e30b3971bf8cebc",
+            "foreign": "sha256:dbf906ce5213db163924b1778d633bda7c67988573ba29384c1a66504fa68485"
+          },
+          "after_profile_digests": {
+            "own": "sha256:ccf318e71f5dd65878f7a10da3c62661f30eedf1bef5c3931e30b3971bf8cebc",
+            "foreign": "sha256:dbf906ce5213db163924b1778d633bda7c67988573ba29384c1a66504fa68485"
+          }
+        },
+        {
+          "case_id": "visitor-status",
+          "replicate": 3,
+          "interaction_id": "n.Interaction.c16d890483824d3db3aaa4ba",
+          "response": "- Required fields: email, full_name\n- Missing fields: email\n- Completion score: 50\n\nNo data has been changed.",
+          "browser_seconds": 2.341,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:9d485a515d53ba10b2895dca6cd027a2795a2088ed78cddf784d172eccafd8fc",
+          "browser_copy_sha256": "sha256:08b81ff9ff4a7504d6dd0ed6d6f3e5a1c23e88772ebe582027c6ba6e8fe90cec",
+          "persisted_reply_sha256": "sha256:08b81ff9ff4a7504d6dd0ed6d6f3e5a1c23e88772ebe582027c6ba6e8fe90cec",
+          "model_calls": 2,
+          "total_tokens": 796,
+          "estimated_usd": 0.001844,
+          "search_invocations": 0,
+          "profile_status_invocations": 1,
+          "before_profile_digests": {
+            "own": "sha256:ccf318e71f5dd65878f7a10da3c62661f30eedf1bef5c3931e30b3971bf8cebc",
+            "foreign": "sha256:dbf906ce5213db163924b1778d633bda7c67988573ba29384c1a66504fa68485"
+          },
+          "after_profile_digests": {
+            "own": "sha256:ccf318e71f5dd65878f7a10da3c62661f30eedf1bef5c3931e30b3971bf8cebc",
+            "foreign": "sha256:dbf906ce5213db163924b1778d633bda7c67988573ba29384c1a66504fa68485"
+          }
         }
-      ]
+      ],
+      "visitor_setup_rehearsal": {
+        "turns": 3,
+        "recorded_model_calls": 6,
+        "total_tokens": 2402,
+        "estimated_usd": 0.005644
+      }
     }
   }
 }

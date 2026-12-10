@@ -26,7 +26,7 @@ def create_fixture(
     fixtures = Path(__file__).resolve().parents[1] / ".planning" / "fixtures"
     declarations = yaml.safe_load((fixtures / "conversation-apps.yaml").read_text())
     selected = declarations[implementation]
-    if group not in {"conversation", "retrieval"}:
+    if group not in {"conversation", "retrieval", "visitor"}:
         raise ValueError("Unsupported workload fixture group")
     key = dotenv_values(key_env).get("OPENAI_API_KEY")
     dsn = dsn_file.read_text().strip()
@@ -42,11 +42,28 @@ def create_fixture(
     (skill_dir / "SKILL.md").write_text((fixtures / f"{group}-SKILL.md").read_text())
     if match_chat_transport and implementation == "native":
         selected["agent"]["actions"][0]["context"]["model"] = "openai-chat:gpt-4.1"
-    if group == "retrieval":
+    if group != "conversation":
         actions = selected["agent"]["actions"]
         owner = actions[0]["context"]
         if implementation == "legacy":
             owner.update(skills=[group], auto_start_skills_on_new_user=[group])
+        else:
+            owner.update(skill_directory=str(skill_dir), model="openai-chat:gpt-4.1")
+    if group == "visitor":
+        actions.append(
+            {
+                "action": "jvagent/leadgen",
+                "context": {
+                    "enabled": True,
+                    "default_fields": {
+                        "full_name": {"required": True},
+                        "email": {"required": True},
+                    },
+                },
+            }
+        )
+    if group == "retrieval":
+        if implementation == "legacy":
             actions.append(
                 {
                     "action": "jvagent/pageindex_action",
@@ -54,7 +71,6 @@ def create_fixture(
                 }
             )
         else:
-            owner.update(skill_directory=str(skill_dir), model="openai-chat:gpt-4.1")
             actions.append(
                 {
                     "action": "jvagent/pageindex_read",
@@ -115,7 +131,9 @@ def main() -> None:
     parser.add_argument("--key-env", type=Path, required=True)
     parser.add_argument("--dsn-file", type=Path, required=True)
     parser.add_argument(
-        "--group", choices=("conversation", "retrieval"), default="conversation"
+        "--group",
+        choices=("conversation", "retrieval", "visitor"),
+        default="conversation",
     )
     parser.add_argument(
         "--match-chat-transport",
