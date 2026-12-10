@@ -104,6 +104,84 @@ def _coalesce_sandbox_root(action_root: Optional[str], env_key: str) -> str:
     return ""
 
 
+def _http_auth_factory(
+    raw: Dict[str, Any], connect_timeout: float, call_timeout: float
+) -> Optional[Callable[[], Any]]:
+    """Construct an independent credentialed client for each transport session."""
+    from functools import partial
+
+    from .redirect_trust import origin_of
+
+    auth = raw.get("auth")
+    if auth is None or auth == {}:
+        return None
+    if (
+        not isinstance(auth, dict)
+        or raw.get("transport", "streamable_http") != "streamable_http"
+    ):
+        raise ValueError("Credentialed MCP requires an HTTP transport and auth mapping")
+    origin = origin_of(str(raw.get("url") or ""))
+    if origin is None or (
+        origin[0] != "https" and origin[1] not in {"localhost", "127.0.0.1", "::1"}
+    ):
+        raise ValueError("Credentialed MCP requires HTTPS or a loopback HTTP resource")
+    factory: Callable[..., Any]
+    common = {
+        "mcp_url": str(raw.get("url") or ""),
+        "connect_timeout": connect_timeout,
+        "read_timeout": call_timeout,
+    }
+    kind = str(auth.get("type") or "").strip().lower()
+    if kind == "service_key":
+        from .service_key_auth import build_service_key_client
+
+        options = (
+            "service_key",
+            "key_env",
+            "user_id",
+            "user_id_env",
+            "workspace_id",
+            "workspace_id_env",
+        )
+        factory = build_service_key_client
+    elif kind == "oauth":
+        from jvagent.action.mcp_oauth.integral_provider import resolve_scopes_from_auth
+
+        from .integral_oauth_auth import build_integral_oauth_client
+
+        common.update(server_name=raw["name"], scope=resolve_scopes_from_auth(auth))
+        options = (
+            "account",
+            "account_env",
+            "scope_id",
+            "scope_id_env",
+            "issuer",
+            "issuer_env",
+        )
+        factory = build_integral_oauth_client
+    else:
+        raise ValueError("Vendor MCP auth profiles are unsupported")
+    accepted = set(options) | {"type"}
+    if kind == "oauth":
+        accepted.update({"scope", "scopes"})
+    if auth.keys() - accepted:
+        raise ValueError("Unrecognized MCP authentication setting")
+    return partial(
+        factory, **common, **{key: str(auth[key]) for key in options if auth.get(key)}
+    )
+
+
+def _sdk_http_factory(factory: Callable[[], Any]) -> Callable[..., Any]:
+    def create(**options: Any) -> Any:
+        if options.get("headers") or options.get("auth"):
+            raise ValueError(
+                "Native MCP credentials and headers must come from host configuration"
+            )
+        return factory()
+
+    return create
+
+
 @dataclass
 class _ServerEntry:
     """Runtime state for one configured MCP server."""
@@ -266,7 +344,15 @@ class MCPAction(Action):
             "sandbox_mode, sandbox_user_scoped, sandbox_root, "
             "show_tools (default true; false keeps the server hosted but omits "
             "its tools from get_tools / the orchestrator), "
-            "type (optional: jvspatial_fs | npx_filesystem for stdio filesystem servers)."
+            "type (optional: jvspatial_fs | npx_filesystem for stdio filesystem servers), "
+            "auth (optional: {type: service_key, key_env, user_id/user_id_env, "
+            "workspace_id/workspace_id_env} — signs every streamable_http request "
+            "with Core's service-key envelope; or {type: oauth, account/account_env, "
+            "scopes (list) / scope (space-separated string) — the Core OAuth scopes "
+            "(e.g. integral:read, integral:propose, integral:execute) passed through "
+            "verbatim; scope_id/scope_id_env, issuer/issuer_env} — bears a stored "
+            "Integral OAuth 2.1 access token from the MCPs-panel connect flow; the "
+            "entry url is used for refresh discovery)."
         ),
     )
     native_read_tools: List[str] = attribute(
@@ -431,11 +517,12 @@ class MCPAction(Action):
                 )
                 args = a
             else:
-                if raw.get("auth"):
-                    raise ValueError(
-                        "Vendor MCP auth profiles are unsupported; configure "
-                        "authentication through an external MCP integration"
-                    )
+                factory = _http_auth_factory(raw, connect_timeout, call_timeout)
+                try:
+                    http_client = factory() if factory else None
+                except ValueError as exc:
+                    logger.warning("MCPAction: disabling server '%s': %s", name, exc)
+                    continue
                 client = MCPClientWrapper(
                     transport,
                     command=command,
@@ -444,6 +531,8 @@ class MCPAction(Action):
                     url=url,
                     connect_timeout=connect_timeout,
                     call_timeout=call_timeout,
+                    http_client=http_client,
+                    http_client_factory=factory,
                 )
 
             ulock = asyncio.Lock()
@@ -897,9 +986,9 @@ class MCPAction(Action):
     async def get_native_toolsets(
         self, *, tool_timeout_seconds: Optional[float] = None
     ) -> List[Any]:
-        """Expose reviewed plain-stdio services through the public SDK lifecycle.
+        """Expose exact reviewed reads through the public SDK transport lifecycle.
 
-        Sandbox, HTTP/auth and sampling profiles require separate qualification.
+        Credentialed HTTP reads additionally require named caller permission.
         No client from the legacy fulfill/get_tools path is connected here.
         """
         if not self.native_read_tools:
@@ -909,7 +998,7 @@ class MCPAction(Action):
         from types import SimpleNamespace
 
         from fastmcp.client import Client
-        from fastmcp.client.transports import StdioTransport
+        from fastmcp.client.transports import StdioTransport, StreamableHttpTransport
         from pydantic_ai.mcp import MCPToolset
 
         from jvagent.harness.mcp import ReviewedMCPToolset
@@ -938,11 +1027,14 @@ class MCPAction(Action):
             if not selected:
                 continue
             entry = self._get_server_entry(name)
+            credentialed_http = entry.transport == "streamable_http" and bool(
+                raw.get("auth")
+            )
             if (
                 not re.fullmatch(r"[a-z][a-z0-9_]{0,31}", name)
-                or entry.transport != "stdio"
+                or (entry.transport != "stdio" and not credentialed_http)
                 or entry.sandbox_mode
-                or raw.get("auth")
+                or (raw.get("auth") and not credentialed_http)
                 or raw.get("bootstrap")
                 or raw.get("type")
                 or raw.get("enabled") is False
@@ -957,12 +1049,39 @@ class MCPAction(Action):
                     raise ValueError(
                         "native_read_tools conflicts with server tool policy"
                     )
-            transport = StdioTransport(
-                command=raw["command"],
-                args=raw.get("args", []),
-                env=raw.get("env"),
-                keep_alive=False,
-            )
+            transport: Any
+            if credentialed_http:
+                permitted_keys = {
+                    "name",
+                    "transport",
+                    "url",
+                    "auth",
+                    "enabled",
+                    "tools",
+                    "denied_tools",
+                    "show_tools",
+                    "mcp_connect_timeout",
+                    "mcp_call_timeout",
+                }
+                if raw.keys() - permitted_keys:
+                    raise ValueError(
+                        "Native credentialed MCP server has unreviewed configuration"
+                    )
+                factory = _http_auth_factory(
+                    raw, entry.connect_timeout, entry.call_timeout
+                )
+                if factory is None or not entry.base_url:
+                    raise ValueError("Native credentialed MCP requires a bound client")
+                transport = StreamableHttpTransport(
+                    entry.base_url, httpx_client_factory=_sdk_http_factory(factory)
+                )
+            else:
+                transport = StdioTransport(
+                    command=raw["command"],
+                    args=raw.get("args", []),
+                    env=raw.get("env"),
+                    keep_alive=False,
+                )
             if any(
                 not math.isfinite(limit) or limit <= 0
                 for limit in (entry.connect_timeout, entry.call_timeout)
@@ -986,6 +1105,7 @@ class MCPAction(Action):
                 ReviewedMCPToolset(
                     sdk,
                     frozenset(selected),
+                    requires_named_permission=credentialed_http,
                     tool_timeout_seconds=(
                         min(entry.call_timeout, deadline)
                         if deadline is not None

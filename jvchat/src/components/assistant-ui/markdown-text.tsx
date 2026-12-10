@@ -9,17 +9,36 @@ import {
   useIsMarkdownCodeBlock,
 } from "@assistant-ui/react-markdown";
 import remarkGfm from "remark-gfm";
+import remarkBreaks from "remark-breaks";
+import { useAuiState } from "@assistant-ui/react";
 import { type FC, memo, useState } from "react";
 import { CheckIcon, CopyIcon } from "lucide-react";
 
 import { TooltipIconButton } from "@/components/assistant-ui/tooltip-icon-button";
 import { cn } from "@/lib/utils";
 
+// Web channel format (jvagent CHANNEL_FORMATS["default"]): GFM with **bold**,
+// *italic*, ~~strike~~ and math; blank lines separate parts. Catalog item
+// messages arrive plain, so bold the item-name line for marked item messages.
+function webFormat(text: string, catalogItem: boolean): string {
+  if (!catalogItem) return text;
+  const lines = text.split("\n");
+  const index = lines.findIndex((line) => line.trim() && !/^\s*!\[/.test(line));
+  if (index >= 0 && !/^\s*\*/.test(lines[index])) {
+    lines[index] = `**${lines[index].trim()}**`;
+  }
+  return lines.join("\n");
+}
+
 const MarkdownTextImpl = () => {
+  const catalogItem = useAuiState((s) =>
+    Boolean((s.message.metadata as { catalog_item?: boolean } | undefined)?.catalog_item)
+  );
   return (
     <MarkdownTextPrimitive
       smooth
-      remarkPlugins={[remarkGfm]}
+      remarkPlugins={[remarkGfm, remarkBreaks]}
+      preprocess={(text) => webFormat(text, catalogItem)}
       className="aui-md"
       components={defaultComponents}
     />

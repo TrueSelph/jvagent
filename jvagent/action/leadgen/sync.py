@@ -6,18 +6,23 @@ import hashlib
 import json
 import logging
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone, tzinfo
 from typing import Any, Dict, List, Optional, Tuple
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 logger = logging.getLogger(__name__)
 
 DIGEST_KEY = "_leadgen_sync_digest"
 LEGACY_DIGEST_KEY = "_lead_sync_mcp_DIGEST"
-UTC_MINUS_4 = timezone(timedelta(hours=-4))
 
 
-def _now_utc_minus_4() -> str:
-    return datetime.now(UTC_MINUS_4).strftime("%Y-%m-%d %H:%M")
+def _now_in_timezone(tz_name: str = "UTC") -> str:
+    tz: tzinfo
+    try:
+        tz = ZoneInfo(str(tz_name or "UTC").strip() or "UTC")
+    except (ZoneInfoNotFoundError, KeyError, ValueError):
+        tz = timezone.utc
+    return datetime.now(tz).strftime("%Y-%m-%d %H:%M")
 
 
 def compute_digest(data: Dict[str, Any]) -> str:
@@ -37,42 +42,57 @@ def get_stored_digest(profile_data: Dict[str, Any]) -> Optional[str]:
     return profile_data.get(DIGEST_KEY) or profile_data.get(LEGACY_DIGEST_KEY)
 
 
-def substitute(val: Any, profile_data: Dict[str, Any], user_id: str) -> Any:
+def substitute(
+    val: Any,
+    profile_data: Dict[str, Any],
+    user_id: str,
+    *,
+    timezone_name: str = "UTC",
+) -> Any:
     # Exclude internal, underscore-prefixed keys (e.g. the stored sync digest)
     # from every template — they are bookkeeping, not lead data, and must not
     # leak into a synced destination. Matches profile_keys/profile_row.
     public = {k: v for k, v in profile_data.items() if not k.startswith("_")}
-    profile_json = json.dumps(public, default=str)
-    profile_keys = sorted(public)
-    profile_row = [str(public.get(k, "")) for k in profile_keys]
+    keys = sorted(public)
+    values = {
+        **public,
+        "user_id": user_id,
+        "last_updated": _now_in_timezone(timezone_name),
+        "profile_json": public,
+        "profile_keys": keys,
+        "profile_row": [str(public[k]) for k in keys],
+    }
+    placeholder = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
 
-    def _replace(s: str) -> str:
-        s = s.replace("{user_id}", str(user_id))
-        s = s.replace("{profile_json}", profile_json)
-        s = s.replace("{profile_keys}", json.dumps(profile_keys))
-        s = s.replace("{profile_row}", json.dumps(profile_row))
-        s = s.replace("{last_updated}", _now_utc_minus_4())
-        for k, v in profile_data.items():
-            s = s.replace(f"{{{k}}}", str(v) if v is not None else "")
-        # Any remaining {placeholder} refers to a field that has not been
-        # captured; keep the cell blank instead of leaking the literal token.
-        s = __import__("re").sub(r"\{[A-Za-z_][A-Za-z0-9_]*\}", "", s)
-        return s
+    def render(template: Any) -> Any:
+        if isinstance(template, list):
+            return [render(item) for item in template]
+        if isinstance(template, dict):
+            return {key: render(item) for key, item in template.items()}
+        if not isinstance(template, str):
+            return template
+        # Parse authored JSON containers before inserting data so field values
+        # stay literal, even when they contain braces or JSON strings.
+        if template.lstrip().startswith(("[", "{")):
+            try:
+                parsed = json.loads(template)
+            except ValueError:
+                pass
+            else:
+                if isinstance(parsed, (dict, list)):
+                    return render(parsed)
 
-    if isinstance(val, str):
-        replaced = _replace(val)
-        try:
-            parsed = json.loads(replaced)
-            if isinstance(parsed, (list, dict)):
-                return substitute(parsed, profile_data, user_id)
-        except (json.JSONDecodeError, ValueError):
-            pass
-        return replaced
-    if isinstance(val, list):
-        return [substitute(item, profile_data, user_id) for item in val]
-    if isinstance(val, dict):
-        return {k: substitute(v, profile_data, user_id) for k, v in val.items()}
-    return val
+        def replacement(match: re.Match) -> str:
+            value = values.get(match[1])
+            if isinstance(value, (dict, list)):
+                return json.dumps(value, default=str)
+            return "" if value is None else str(value)
+
+        if template in ("{profile_json}", "{profile_keys}", "{profile_row}"):
+            return values[template[1:-1]]
+        return placeholder.sub(replacement, template)
+
+    return render(val)
 
 
 def sync_threshold_met(
@@ -98,6 +118,8 @@ async def sync_to_destinations(
     destinations: List[Dict[str, Any]],
     profile_data: Dict[str, Any],
     user_id: str,
+    *,
+    timezone_name: str = "UTC",
 ) -> Tuple[Dict[str, str], bool]:
     if not destinations:
         return {}, False
@@ -142,10 +164,23 @@ async def sync_to_destinations(
             )
             results[server_name] = "skipped: connector not configured"
             continue
-        ok, msg = await _sync_mcp(mcp_action, entry, profile_data, user_id)
+        ok, msg = await _sync_mcp(
+            mcp_action,
+            entry,
+            profile_data,
+            user_id,
+            timezone_name=timezone_name,
+        )
         results[server_name] = "ok" if ok else msg
         if ok:
             any_success = True
+        else:
+            logger.warning(
+                "leadgen sync: destination=%s failed user=%s: %s",
+                server_name,
+                user_id,
+                msg,
+            )
 
     return results, any_success
 
@@ -155,6 +190,8 @@ async def _sync_mcp(
     entry: Dict[str, Any],
     profile_data: Dict[str, Any],
     uid: str,
+    *,
+    timezone_name: str = "UTC",
 ) -> Tuple[bool, str]:
     server_name = (entry.get("server") or "").strip()
     tool_name = (entry.get("tool") or "").strip()
@@ -166,7 +203,7 @@ async def _sync_mcp(
     if not tool_name:
         return False, f"Missing 'tool' for MCP entry '{server_name}'."
 
-    resolved_args = substitute(raw_args, profile_data, uid)
+    resolved_args = substitute(raw_args, profile_data, uid, timezone_name=timezone_name)
 
     if hasattr(mcp_action, "ensure_servers"):
         try:

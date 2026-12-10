@@ -343,7 +343,25 @@ export function McpsModal({
                           type="button"
                           disabled={!item.auth_url}
                           title={title}
-                          onClick={() => {
+                          onClick={async () => {
+                            if (server === "integral_core") {
+                              const popup = window.open("about:blank", "_blank");
+                              if (!popup) {
+                                setError("Allow pop-ups to connect Integral Core.");
+                                return;
+                              }
+                              popup.opener = null;
+                              try {
+                                const start = new URL(item.auth_url);
+                                popup.location.replace(await apiClient.startIntegralConnection(
+                                  agentId, start.searchParams.get("account") || "integral", item.service || "integral",
+                                ));
+                              } catch {
+                                popup.close();
+                                setError("Could not start the Integral connection. Confirm admin access and the MCP server settings.");
+                              }
+                              return;
+                            }
                             if (item.auth_url) {
                               window.open(
                                 item.auth_url,

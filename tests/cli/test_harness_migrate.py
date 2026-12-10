@@ -742,6 +742,7 @@ def test_channel_policy_migrates_without_writing_or_reporting_instructions(
                 "ack_statements": ["private-channel-instruction"],
                 "pinned_tools": [],
                 "with_event": False,
+                "hide_correlation": True,
                 "tool_call_timeout": 0,
             }
         },
@@ -763,6 +764,7 @@ def test_channel_policy_migrates_without_writing_or_reporting_instructions(
         "ack_statements",
         "pinned_tools",
         "with_event",
+        "hide_correlation",
         "tool_call_timeout",
     }
 
@@ -1083,6 +1085,7 @@ def test_engine_heuristics_retire_explicitly_without_leaking_values_or_active_ca
         history_limit=10,
         lean_tool_threshold=15,
         lean_presurface_k=5,
+        hide_correlation=False,
         stream_internal_progress=True,
         pilot_max_output_tokens=20000,
         pinned_tools=[],
@@ -1113,6 +1116,7 @@ def test_engine_heuristics_retire_explicitly_without_leaking_values_or_active_ca
     "settings",
     [
         {"history_limit": -1},
+        {"hide_correlation": "yes"},
         {"ack_interval_ms": True},
         {"enable_transient_ack": "yes"},
         {"light_model_temperature": float("inf")},

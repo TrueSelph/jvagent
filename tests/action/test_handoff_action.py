@@ -306,8 +306,9 @@ async def test_transfer_asks_on_web_when_no_contact(monkeypatch):
         r = await tools["handoff__transfer"].call(message="need a person")
     assert not r.is_error
     assert "Tell the user this" in r.content
-    assert "sort that out with our team" in r.content.lower()
-    assert "WhatsApp number" in r.content
+    assert "everything you've told me" in r.content.lower()
+    assert "won't need to repeat it" in r.content.lower()
+    assert "best number" in r.content.lower()
     assert "email" not in r.content.lower().split("internal")[0]
     assert "handoff__transfer" in r.content
     assert "to" not in sent
@@ -333,7 +334,8 @@ async def test_transfer_web_two_step_uses_confirm_not_repeat_limitation(
     with bind_dispatch_context(ctx):
         ask = await tools["handoff__transfer"].call(message="need a person")
     assert not ask.is_error
-    assert "sort that out with our team" in ask.content.lower()
+    assert "everything you've told me" in ask.content.lower()
+    assert "won't need to repeat it" in ask.content.lower()
     assert "to" not in sent
     assert conversation.context.get("handoff_active_mode") == "transfer"
 
@@ -3147,3 +3149,58 @@ async def test_pending_question_id_scoped_to_current_agent(monkeypatch):
     assert row["question"] == "B's private question"
     await action_b._remove_pending(owned_by_b["id"], answer="answered by B")
     assert _PendingStore.by_id[owned_by_b["id"]]["status"] == "resolved"
+
+
+def test_transfer_contact_ask_is_warm_and_keeps_the_ask():
+    from jvagent.action.handoff_action.handoff_action import (
+        _compose_handoff_relay,
+        _handoff_contact_ask,
+    )
+
+    ask = _handoff_contact_ask("transfer", "phone")
+    line = _compose_handoff_relay(
+        "transfer",
+        "phone",
+        include_intro=False,
+        include_contact_ask=True,
+        include_close=False,
+    )
+    assert ask == line
+    assert "everything you've told me" in line
+    assert "won't need to repeat it" in line
+    assert "best number" in line
+    assert "Let me sort that out" not in line
+
+
+def test_consult_contact_ask_keeps_its_lead():
+    from jvagent.action.handoff_action.handoff_action import _compose_handoff_relay
+
+    line = _compose_handoff_relay(
+        "consult",
+        "email",
+        include_intro=True,
+        include_contact_ask=True,
+        include_close=False,
+    )
+    assert line.startswith("Let me sort that out with our team.")
+    assert "email" in line
+
+
+def test_transfer_close_is_warm():
+    from jvagent.action.handoff_action.handoff_action import TRANSFER_CLOSE
+
+    assert "everything you've told me" in TRANSFER_CLOSE
+    assert "won't need to repeat it" in TRANSFER_CLOSE
+
+
+def test_transfer_contact_directive_makes_apology_conditional():
+    from jvagent.action.handoff_action.handoff_action import (
+        _missing_contact_handoff_result,
+    )
+
+    result = _missing_contact_handoff_result("transfer", "phone", "handoff__transfer")
+    content = result.content
+
+    assert "open with a brief apology" in content
+    assert "do not apologise" in content
+    assert "I'm sorry" not in content

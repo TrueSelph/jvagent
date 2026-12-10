@@ -138,6 +138,7 @@ async def test_publish_reports_suppressed_bus_message_as_not_delivered():
 async def test_reply_is_slim_with_no_shaping(monkeypatch):
     """No directives/parameters → thin publish, no model call."""
     ra = ReplyAction()
+    ra.apply_channel_format = False
     _patch_agent(monkeypatch)
     called = {"n": 0}
 
@@ -371,10 +372,13 @@ async def test_collect_parameters():
     assert "- When X: Y" in out and "- Z" in out
 
 
-async def test_get_channel_format_default_is_slim_and_override():
+async def test_get_channel_format_web_is_markdown_and_override():
     ra = ReplyAction()
-    assert ra.get_channel_format("web") == ""  # default channel → slim
-    assert ra.get_channel_format("default") == ""
+    assert ra.get_channel_format("web") == ""
+    web = ra.get_channel_format("web", composing=True)
+    assert "**bold**" in web
+    assert "blank line" in web
+    assert ra.get_channel_format("default", composing=True) == web
     assert "Plain" in ra.get_channel_format("sms")  # built-in
     ra.channel_formats = {"default": "Custom web rule."}
     assert ra.get_channel_format("web") == "Custom web rule."  # descriptor override
@@ -399,8 +403,8 @@ async def test_reply_applies_channel_format_on_special_channel(monkeypatch):
     assert "CHANNEL FORMATTING" in sysprompt and "Plain text only" in sysprompt
 
 
-async def test_reply_default_channel_stays_slim(monkeypatch):
-    """Default/web channel with no shaping → thin publish, no model call."""
+async def test_literal_web_reply_skips_compose(monkeypatch):
+    """Web typography alone must never trigger a second model call."""
     ra = ReplyAction()
     _patch_agent(monkeypatch)
     called = {"n": 0}
@@ -414,7 +418,7 @@ async def test_reply_default_channel_stays_slim(monkeypatch):
     v.channel = "web"
     assert await ra.reply("plain web answer", v) is True
     assert v.interaction.response == "plain web answer"
-    assert called["n"] == 0  # slim — channel format absent for web
+    assert called["n"] == 0
 
 
 async def test_reply_empty_is_noop():
@@ -459,6 +463,7 @@ async def test_orchestration_scoped_params_do_not_reach_reply(monkeypatch):
     """An orchestration-scoped param on the interaction must not pollute the reply
     output; the response-scoped native core baseline still applies."""
     ra = ReplyAction()
+    ra.apply_channel_format = False
     _patch_agent(monkeypatch)
     model = MagicMock()
     model.generate = AsyncMock(return_value="Composed.")
@@ -482,6 +487,25 @@ async def test_orchestration_scoped_params_do_not_reach_reply(monkeypatch):
     assert "invitation closers" in text  # native response core present
 
 
+def test_custom_reply_parameters_still_surface_core_in_compose():
+    """Replacing ReplyAction.parameters (as agent.yaml does) must not drop the
+    framework RESPONSE RULES from compose — same union as _reply_pool."""
+    ra = ReplyAction()
+    ra.parameters = [
+        {
+            "scope": "response",
+            "response": "Custom agent voice: keep replies short.",
+        }
+    ]
+    text = ra._compose_parameters_text(None, None)
+    assert "Custom agent voice: keep replies short." in text
+    # Core hand-off + identity hardening still present despite YAML replacement
+    assert "sales team" in text
+    assert "hand-off is complete" in text
+    assert "invitation closers" in text
+    assert "knowledge or training cutoff" in text
+
+
 async def test_publish_scrubs_composed_leak(monkeypatch):
     """A model-composed reply that appends a self-identity leak is scrubbed at
     the egress choke point before it reaches the user."""
@@ -503,6 +527,7 @@ async def test_ambient_param_does_not_force_compose(monkeypatch):
     """Seeded ambient core params on the interaction must NOT trip the slim-vs-
     compose gate — the fast literal path is preserved (the scrub enforces them)."""
     ra = ReplyAction()
+    ra.apply_channel_format = False
     _patch_agent(monkeypatch)
     called = {"n": 0}
 
@@ -577,6 +602,7 @@ async def test_n1_relay_drops_model_only_guidance():
     from jvagent.action.interview.hooks import user_directive
 
     ra = ReplyAction()
+    ra.apply_channel_format = False
     v = _visitor_with(
         directives=[{"content": user_directive("What is your tracking number?")}]
     )
@@ -677,6 +703,7 @@ async def test_collect_directive_text():
 
 async def test_get_tools_reply_and_respond(monkeypatch):
     ra = ReplyAction()
+    ra.apply_channel_format = False
     _patch_agent(monkeypatch, alias="", role="")
     tools = await ra.get_tools()
     assert sorted(t.name for t in tools) == ["reply", "respond"]
@@ -755,6 +782,7 @@ async def test_respond_is_a_conduit_never_answers_utterance(monkeypatch):
     directives/parameters it emits nothing — it never answers the user's
     utterance on its own, even when one is present the model could answer."""
     ra = ReplyAction()
+    ra.apply_channel_format = False
     _patch_agent(monkeypatch)
     model = MagicMock()
     model.generate = AsyncMock(return_value="Paris.")

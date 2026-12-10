@@ -117,11 +117,16 @@ def compose_directive(content: str) -> str:
     return str(content or "").replace(DIRECTIVE_GUIDANCE_MARKER, "\n\n").strip()
 
 
-# Channel formatting (the "format" axis), keyed by normalized channel name. The
-# default channel (web) is deliberately absent → no directive → slim prompt;
-# only channels that genuinely need different markup carry one. Operators extend
-# or override per channel via the ``channel_formats`` descriptor attribute.
+# Channel formatting (the "format" axis), keyed by normalized channel name.
+# Operators extend or override per channel via ``channel_formats``. The default
+# channel is the web chat (jvchat/tschat): both render GFM, and neither enables
+# remark-breaks by default, so a single newline can collapse — use **bold** and
+# a blank line between parts.
 _PLAIN = "Plain text only — no markdown, headings, or bullet symbols."
+_WEB_COMPOSE_FORMAT = (
+    "Web chat markdown only: **bold**, *italic*, ~~strike~~ (sparingly); "
+    "blank line between parts (single line breaks collapse)."
+)
 CHANNEL_FORMATS: Dict[str, str] = {
     "voice": (
         "Plain speech only — no markdown, lists, or symbols. Keep it brief and "
@@ -192,13 +197,15 @@ class ReplyAction(Action):
         ),
     )
 
-    def get_channel_format(self, channel: str) -> str:
+    def get_channel_format(self, channel: str, *, composing: bool = False) -> str:
         """The format directive for ``channel`` — descriptor override, else the
         built-in default, else '' (the default channel is slim)."""
         from jvagent.core.channel import normalize_channel
 
         key = normalize_channel(channel or "default")
         override = (self.channel_formats or {}).get(key)
+        if composing and key == "default":
+            return (override if override is not None else _WEB_COMPOSE_FORMAT).strip()
         return (override or CHANNEL_FORMATS.get(key, "")).strip()
 
     async def _conversation_history(
@@ -639,7 +646,9 @@ class ReplyAction(Action):
             )
         channel = getattr(visitor, "channel", "default") or "default"
         format_text = (
-            self.get_channel_format(channel) if self.apply_channel_format else ""
+            self.get_channel_format(channel, composing=True)
+            if self.apply_channel_format
+            else ""
         )
 
         model_action = await self._compose_model_action()
@@ -822,18 +831,24 @@ class ReplyAction(Action):
     def _compose_parameters_text(
         self, parameters: Optional[List[Any]], interaction: Any
     ) -> str:
-        """The response-parameter set rendered for a compose: this action's native
-        response core (the baseline) merged with explicit + interaction-pooled
-        params, filtered to response scope and de-duplicated.
+        """The response-parameter set rendered for a compose: the framework
+        response core (always, when ``apply_reply_rules``) merged with this
+        action's ``parameters``, explicit + interaction-pooled params, filtered
+        to response scope and de-duplicated.
 
-        The Orchestrator pools every action's response params onto the
-        interaction; this action's own native core is added too (so a standalone
-        reply, with no orchestrator accumulation, is still hardened). Only
-        ``response``-scoped rules render here — orchestration params stay in the
-        loop prompt.
+        Always unioning ``reply_core_parameters()`` mirrors ``_reply_pool`` /
+        the orchestrator ``_parameter_pool``: an agent.yaml that replaces
+        ``ReplyAction.parameters`` with a custom list must not drop identity,
+        hand-off, closers, or grounding from the compose prompt. Keyed
+        operator rules still win via ``resolve_parameters``; inviolable core
+        cannot be weakened. Only ``response``-scoped rules render here —
+        orchestration params stay in the loop prompt.
         """
         merged: List[Any] = []
         if self.apply_reply_rules:
+            # Framework baseline first — not ``self.parameters`` alone — so a
+            # YAML replacement of the attribute cannot wipe core RESPONSE RULES.
+            merged.extend(reply_core_parameters())
             merged.extend(self.parameters or [])
         if parameters:
             merged.extend(parameters)

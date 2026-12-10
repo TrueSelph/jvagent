@@ -23,6 +23,7 @@ class ReviewedMCPToolset(WrapperToolset[Any]):
     access_check: Callable[[str], Awaitable[bool]] | None = None
     skill_check: Callable[[Any, str], bool] | None = None
     tool_timeout_seconds: float | None = None
+    requires_named_permission: bool = False
 
     def for_skill(
         self,
@@ -45,6 +46,12 @@ class ReviewedMCPToolset(WrapperToolset[Any]):
         selected = {
             name: tool for name, tool in tools.items() if name in self.allowed_names
         }
+        if self.requires_named_permission:
+            selected = {
+                name: tool
+                for name, tool in selected.items()
+                if self.access_check is not None and await self.access_check(name)
+            }
         if any(
             (tool.tool_def.metadata or {}).get("task") for tool in selected.values()
         ):

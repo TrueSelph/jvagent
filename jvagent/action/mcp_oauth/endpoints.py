@@ -3,6 +3,7 @@
 import html
 import json
 import logging
+import os
 import urllib.parse
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional, Set
@@ -15,6 +16,20 @@ from jvspatial.api.exceptions import ResourceNotFoundError
 from jvagent.action.oauth.state import consume_oauth_state, create_oauth_state
 from jvagent.core.public_url import get_public_base_url
 
+from .integral_provider import (
+    INTEGRAL_LABEL,
+    INTEGRAL_SERVER,
+    INTEGRAL_SERVICE,
+    build_authorize_url,
+    ensure_registered_client,
+    exchange_authorization_code,
+    normalize_token_payload,
+    pkce_challenge,
+    pkce_verifier,
+    resolve_mcp_url,
+    resolve_scopes_from_auth,
+    resolve_token_identity,
+)
 from .mcp_oauth_action import (
     MCPOAuthAction,
     mcp_oauth_state_action_id,
@@ -52,7 +67,7 @@ from .scopes import (
 logger = logging.getLogger(__name__)
 
 
-async def _get_mcp_oauth_action() -> Optional[MCPOAuthAction]:
+async def _get_mcp_oauth_action(agent_id: str = "") -> Optional[MCPOAuthAction]:
     try:
         from jvspatial.core.context import GraphContext
         from jvspatial.db import get_database_manager
@@ -60,7 +75,9 @@ async def _get_mcp_oauth_action() -> Optional[MCPOAuthAction]:
         manager = get_database_manager()
         db = manager.get_database()
         ctx = GraphContext(db)
-        nodes = await ctx.find_nodes(MCPOAuthAction, {})
+        nodes = await ctx.find_nodes(
+            MCPOAuthAction, {"context.agent_id": agent_id} if agent_id else {}
+        )
         return nodes[0] if nodes else None
     except Exception as exc:
         logger.error("Failed to find MCPOAuthAction: %s", exc)
@@ -179,7 +196,7 @@ def _redirect_uri_for_server(action: MCPOAuthAction, server_name: str) -> Option
     return f"{base_url.rstrip('/')}/api/mcp/{server_name}/auth/callback"
 
 
-async def _clear_mcp_session(server_name: str) -> None:
+async def _clear_mcp_session(server_name: str, agent_id: str = "") -> None:
     try:
         from jvspatial.core.context import GraphContext
         from jvspatial.db import get_database_manager
@@ -189,7 +206,9 @@ async def _clear_mcp_session(server_name: str) -> None:
         manager = get_database_manager()
         db = manager.get_database()
         ctx = GraphContext(db)
-        nodes = await ctx.find_nodes(MCPAction, {})
+        nodes = await ctx.find_nodes(
+            MCPAction, {"context.agent_id": agent_id} if agent_id else {}
+        )
         mcp = nodes[0] if nodes else None
         if mcp:
             await mcp._clear_session(server_name)
@@ -390,7 +409,11 @@ def _oauth_error_html(message: str, status_code: int = 400) -> HTMLResponse:
 )
 async def get_mcp_auth_status(server_name: str) -> Dict[str, Any]:
     """Return per-service connected emails for an MCP OAuth server."""
-    supported = server_name in (GOOGLE_WORKSPACE_SERVER, MICROSOFT_365_SERVER)
+    supported = server_name in (
+        GOOGLE_WORKSPACE_SERVER,
+        MICROSOFT_365_SERVER,
+        INTEGRAL_SERVER,
+    )
     bindings: Dict[str, Dict[str, str]] = {}
     if supported:
         action = await _get_mcp_oauth_action()
@@ -411,17 +434,22 @@ async def get_mcp_auth_status(server_name: str) -> Dict[str, Any]:
     summary="Get OAuth Authorization URL for MCP Server",
 )
 async def get_mcp_auth_url(
-    server_name: str, account: str = "default", service: str = ""
+    server_name: str, account: str = "integral", service: str = ""
 ) -> HTMLResponse:
     """Generate the OAuth2 authorization page for a stdio MCP server."""
     action = await _get_mcp_oauth_action()
     if not action or not action.enabled:
         raise ResourceNotFoundError(message="MCPOAuthAction not enabled or found.")
 
-    if server_name not in (GOOGLE_WORKSPACE_SERVER, MICROSOFT_365_SERVER):
+    if server_name not in (
+        GOOGLE_WORKSPACE_SERVER,
+        MICROSOFT_365_SERVER,
+        INTEGRAL_SERVER,
+    ):
         return _oauth_error_html(
             f"OAuth is not supported for server '{server_name}'. "
-            f"Supported: '{GOOGLE_WORKSPACE_SERVER}', '{MICROSOFT_365_SERVER}'.",
+            f"Supported: '{GOOGLE_WORKSPACE_SERVER}', '{MICROSOFT_365_SERVER}', "
+            f"'{INTEGRAL_SERVER}'.",
             400,
         )
 
@@ -435,6 +463,10 @@ async def get_mcp_auth_url(
     if server_name == MICROSOFT_365_SERVER:
         return await _microsoft_auth_page(
             action, account=account, service=service, redirect_uri=redirect_uri
+        )
+    if server_name == INTEGRAL_SERVER:
+        return _oauth_error_html(
+            "Start the Integral connection from the signed-in MCPs panel.", 403
         )
     return await _google_auth_page(
         action, account=account, service=service, redirect_uri=redirect_uri
@@ -549,6 +581,97 @@ async def _microsoft_auth_page(
     )
 
 
+@endpoint(
+    "/mcp/integral_core/auth/start",
+    methods=["POST"],
+    auth=True,
+    roles=["admin"],
+    tags=["MCP OAuth"],
+    summary="Start an Integral Core account binding",
+)
+async def start_integral_connection(
+    agent_id: str, account: str = "integral", service: str = "integral"
+) -> Any:
+    """Create the operator-authorized browser grant for a configured resource."""
+    if not agent_id.strip():
+        return _oauth_error_html("Select the agent that owns this connection.", 400)
+    action = await _get_mcp_oauth_action(agent_id)
+    if not action or not action.enabled:
+        raise ResourceNotFoundError(message="MCPOAuthAction is unavailable.")
+    from jvagent.action.mcp.mcp_action import MCPAction
+
+    mcp = await action.get_action(MCPAction)
+    entries = [
+        raw
+        for raw in getattr(mcp, "servers", [])
+        if raw.get("name") == INTEGRAL_SERVER and raw.get("enabled") is not False
+    ]
+    if len(entries) != 1 or not mcp.enabled:
+        return _oauth_error_html("Configure an enabled Integral MCP server first.", 400)
+    entry = entries[0]
+    auth = entry.get("auth") or {}
+    if (
+        auth.get("type") != "oauth"
+        or service not in ("", INTEGRAL_SERVICE)
+        or not account
+        or ":" in account
+    ):
+        return _oauth_error_html("Invalid Integral OAuth binding.", 400)
+    redirect_uri = _redirect_uri_for_server(action, INTEGRAL_SERVER)
+    if not redirect_uri:
+        return _oauth_error_html("Configure the public OAuth callback URL first.", 400)
+    scope = resolve_scopes_from_auth(auth)
+    mcp_url = resolve_mcp_url(entry.get("url") or "")
+    issuer = auth.get("issuer") or os.getenv(
+        auth.get("issuer_env") or "INTEGRAL_OAUTH_ISSUER", ""
+    )
+    try:
+        # A reconnect is an explicit recovery action: always issue a fresh DCR
+        # client so a rebuilt Core (same or different origin) cannot leave the
+        # agent holding a cached client_id the server no longer knows.
+        client_id, meta = await ensure_registered_client(
+            server_name=INTEGRAL_SERVER,
+            redirect_uri=redirect_uri,
+            scope=scope,
+            mcp_url=mcp_url,
+            issuer=issuer,
+            force=True,
+        )
+    except Exception as exc:
+        logger.error("Integral OAuth client registration failed: %s", exc)
+        return _oauth_error_html(str(exc), 400)
+
+    verifier = pkce_verifier()
+    challenge = pkce_challenge(verifier)
+    state_token = await create_oauth_state(
+        action_id=mcp_oauth_state_action_id(account, service),
+        provider="mcp_integral",
+        registration={
+            "client_id": client_id,
+            "mcp_url": mcp_url,
+            "token_endpoint": meta["token_endpoint"],
+            "scope": scope,
+            "owner": action.id,
+        },
+        code_verifier=verifier,
+        redirect_uri=redirect_uri,
+    )
+    try:
+        auth_url = build_authorize_url(
+            meta,
+            client_id=client_id,
+            redirect_uri=redirect_uri,
+            state=state_token,
+            code_challenge=challenge,
+            scope=scope,
+        )
+    except Exception as exc:
+        logger.error("Integral authorize URL build failed: %s", exc)
+        return _oauth_error_html(str(exc), 400)
+
+    return {"auth_url": auth_url}
+
+
 async def _grant_html(
     action: MCPOAuthAction,
     *,
@@ -602,14 +725,12 @@ async def mcp_oauth_callback(server_name: str, code: str, state: str) -> HTMLRes
     if not code or not state:
         return _oauth_error_html("Missing code or state from OAuth provider.", 400)
 
-    action = await _get_mcp_oauth_action()
-    if not action or not action.enabled:
-        return _oauth_error_html("MCPOAuthAction not found or disabled.", 400)
-
     if server_name == GOOGLE_WORKSPACE_SERVER:
         provider = "mcp_google"
     elif server_name == MICROSOFT_365_SERVER:
         provider = "mcp_microsoft"
+    elif server_name == INTEGRAL_SERVER:
+        provider = "mcp_integral"
     else:
         return _oauth_error_html(
             f"OAuth is not supported for server '{server_name}'.",
@@ -621,10 +742,23 @@ async def mcp_oauth_callback(server_name: str, code: str, state: str) -> HTMLRes
         logger.warning("MCP OAuth callback rejected: invalid or expired state")
         return _oauth_error_html("OAuth state is invalid or expired.", 400)
 
+    if server_name == INTEGRAL_SERVER:
+        owner = record.registration.get("owner")
+        stored = await MCPOAuthAction.get(owner) if owner else None
+        action = stored if isinstance(stored, MCPOAuthAction) else None
+    else:
+        action = await _get_mcp_oauth_action()
+    if not action or not action.enabled:
+        return _oauth_error_html("MCPOAuthAction not found or disabled.", 400)
+
     account_name, service = parse_mcp_oauth_state_action_id(record.action_id)
 
     if server_name == MICROSOFT_365_SERVER:
         result = await _exchange_microsoft_code(
+            action, code, record, account_name, service=service
+        )
+    elif server_name == INTEGRAL_SERVER:
+        result = await _exchange_integral_code(
             action, code, record, account_name, service=service
         )
     else:
@@ -635,7 +769,7 @@ async def mcp_oauth_callback(server_name: str, code: str, state: str) -> HTMLRes
         return result
     store_account, connected_label = result
 
-    await _clear_mcp_session(server_name)
+    await _clear_mcp_session(server_name, action.agent_id)
 
     icon_svg = """
         <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" style="color: var(--primary)">
@@ -696,7 +830,10 @@ async def _exchange_google_code(
     )
     scopes = granted_scopes_from_token_response(tokens, fallback_scopes)
 
-    # Preserve the upstream access-token expiry fix without a vendor provider.
+    # Persist the access-token expiry. Without it google-auth's
+    # ``from_authorized_user_info`` defaults expiry to ``utcnow() - 3:45`` and
+    # every freshly authorized token is treated as already expired, forcing an
+    # immediate refresh on first use. Mirror the Microsoft branch below.
     expires_in = int(tokens.get("expires_in") or 3600)
     expiry = datetime.now(timezone.utc) + timedelta(seconds=max(0, expires_in - 60))
 
@@ -853,3 +990,65 @@ async def _exchange_microsoft_code(
         else "Microsoft 365"
     )
     return store_account, label
+
+
+async def _exchange_integral_code(
+    action: MCPOAuthAction,
+    code: str,
+    record: Any,
+    account_name: str,
+    service: str = "",
+) -> HTMLResponse | tuple[str, str]:
+    """Exchange an Integral authorization code (public client + PKCE)."""
+    binding = record.registration
+    if (
+        not binding.get("client_id")
+        or not binding.get("token_endpoint")
+        or not binding.get("mcp_url")
+        or binding.get("owner") != action.id
+    ):
+        return _oauth_error_html(
+            "Restart this Integral connection from the MCPs panel.", 400
+        )
+    mcp_url = binding["mcp_url"]
+    meta = {"token_endpoint": binding["token_endpoint"]}
+
+    logger.info("Exchanging Integral auth code for tokens (account: %s)", account_name)
+    try:
+        tokens = await exchange_authorization_code(
+            meta,
+            client_id=binding["client_id"],
+            code=code,
+            code_verifier=record.code_verifier or "",
+            redirect_uri=record.redirect_uri,
+        )
+    except Exception as exc:
+        logger.error("Integral token exchange failed: %s", exc)
+        return _oauth_error_html(str(exc), 400)
+
+    store_account = (account_name or INTEGRAL_SERVICE).strip() or INTEGRAL_SERVICE
+    payload = normalize_token_payload(
+        tokens,
+        client_id=binding["client_id"],
+        token_uri=str(meta.get("token_endpoint") or ""),
+        account_name=store_account,
+        scope=binding.get("scope", ""),
+    )
+    payload["resource_url"] = mcp_url
+    if service:
+        payload["mcp_services"] = [service]
+
+    # Label the connection with the Core account that authorized it. Without
+    # this the panel falls back to the storage key ("integral") because the
+    # token payload carries no email.
+    identity = await resolve_token_identity(
+        mcp_url, str(payload.get("access_token") or ""), meta
+    )
+    if identity.get("email"):
+        payload["email"] = identity["email"]
+
+    # Store the token flat (not nested under ``service_tokens``) so the bearer
+    # auth client can read ``access_token`` directly.  ``mcp_services`` still
+    # drives the MCPs-panel binding display.
+    await action.save_oauth_token(INTEGRAL_SERVER, store_account, payload)
+    return identity.get("email") or store_account, INTEGRAL_LABEL

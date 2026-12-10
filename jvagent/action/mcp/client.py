@@ -6,7 +6,7 @@ All MCP-specific imports are confined to this module.
 import asyncio
 import logging
 from contextlib import AsyncExitStack
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from jvspatial import create_task
 
@@ -48,6 +48,7 @@ class MCPClientWrapper:
         connect_timeout: float = 10.0,
         call_timeout: float = 30.0,
         http_client: Optional[Any] = None,
+        http_client_factory: Optional[Callable[[], Any]] = None,
     ) -> None:
         """Initialize wrapper config.
 
@@ -70,6 +71,7 @@ class MCPClientWrapper:
         self._url = url
         self._connect_timeout = connect_timeout
         self._call_timeout = call_timeout
+        self._http_client_factory = http_client_factory
         self._http_client = http_client
         self._stack: Optional[AsyncExitStack] = None
         self._session: Any = None
@@ -181,12 +183,19 @@ class MCPClientWrapper:
         async def _run_http_session() -> None:
             """Run the transport + ClientSession lifecycle as a long-lived task."""
             try:
+                if self._http_client_factory and (
+                    self._http_client is None or self._http_client.is_closed
+                ):
+                    self._http_client = self._http_client_factory()
                 transport_ctx = (
                     streamable_http_client(self._url, http_client=self._http_client)
                     if self._http_client is not None
                     else streamable_http_client(self._url)
                 )
-                async with transport_ctx as (read_stream, write_stream, _session_id):
+                async with transport_ctx as streams:
+                    # mcp SDK yields (read, write[, get_session_id]); accept both
+                    # shapes so the transport works across SDK versions.
+                    read_stream, write_stream = streams[0], streams[1]
                     self._read_stream = read_stream
                     self._write_stream = write_stream
                     async with ClientSession(read_stream, write_stream) as session:

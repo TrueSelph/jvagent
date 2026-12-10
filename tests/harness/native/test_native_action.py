@@ -115,6 +115,10 @@ async def test_native_receipt_precedes_delivery(
         assert kwargs["tool_timeout_seconds"] == (0.5 if profile else None)
         assert kwargs["max_run_cost_usd"] == ("0.75" if profile else "2")
         assert kwargs["tools"][0].binds_visitor is True
+        if profile:
+            assert kwargs["toolsets"] == [owned_toolset]
+            assert kwargs["action_skill_bases"] == {"extension": "source"}
+            owner.get_tools.assert_not_awaited()
         assert original_tool.binds_visitor is None
         return runtime
 
@@ -234,6 +238,12 @@ async def test_native_receipt_precedes_delivery(
         get_tools=AsyncMock(return_value=[original_tool]),
         get_class_name=lambda: "VisitorAction",
     )
+    owned_toolset = object()
+    if profile:
+        owner.get_native_tools = AsyncMock(return_value=[original_tool])
+        owner.get_native_toolsets = AsyncMock(return_value=[owned_toolset])
+        owner.get_native_skill_bases = AsyncMock(return_value={"extension": "source"})
+        owner.get_native_script_sandbox = AsyncMock(return_value=None)
     facade = SimpleNamespace(
         id="native",
         get_agent=AsyncMock(

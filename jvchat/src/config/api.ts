@@ -1096,6 +1096,17 @@ class ApiClient {
     return `${base}/api/mcp/${server}/auth${qs}`
   }
 
+  async startIntegralConnection(agentId: string, account: string, service: string): Promise<string> {
+    const response = await this.client.post('/api/mcp/integral_core/auth/start', null, {
+      params: { agent_id: agentId, account, service },
+    })
+    const url = (response.data?.data ?? response.data)?.auth_url
+    if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) {
+      throw new Error('The agent did not return an Integral authorization URL.')
+    }
+    return url
+  }
+
   async getMcpAuthStatus(serverName: string): Promise<{
     oauth_supported?: boolean
     server_name?: string
@@ -2084,6 +2095,56 @@ class ApiClient {
     }
   }
 
+  /**
+   * Fetch the agent's full user directory from the memory endpoint.
+   *
+   * The endpoint pages at 200 max and returns full user exports, so this
+   * loop is bounded by `maxPages` to keep the debug UI responsive.
+   * Failures return whatever was collected so callers can fall back to
+   * the user ids seen in interaction logs.
+   */
+  async getAllUsers(
+    agentId: string,
+    options?: { pageSize?: number; maxPages?: number }
+  ): Promise<{
+    users: { userId: string; name?: string }[]
+    total: number
+    truncated: boolean
+  }> {
+    if (!agentId) return { users: [], total: 0, truncated: false }
+    const pageSize = Math.min(Math.max(options?.pageSize ?? 200, 1), 200)
+    const maxPages = Math.max(options?.maxPages ?? 10, 1)
+    const byId = new Map<string, { userId: string; name?: string }>()
+    let total = 0
+    for (let page = 1; page <= maxPages; page += 1) {
+      const result = await this.getUsersPaginated(agentId, {
+        page,
+        page_size: pageSize,
+      })
+      const records = Array.isArray(result.users) ? result.users : []
+      total = Math.max(total, result.pagination.total || 0)
+      for (const record of records) {
+        const ctx = record?.context ?? record ?? {}
+        const userId =
+          typeof ctx.user_id === 'string' ? ctx.user_id.trim() : ''
+        if (!userId) continue
+        const rawName = ctx.display_name ?? ctx.name
+        const name = typeof rawName === 'string' ? rawName.trim() : ''
+        if (!byId.has(userId)) {
+          byId.set(userId, name ? { userId, name } : { userId })
+        }
+      }
+      const totalPages = result.pagination.total_pages || 1
+      if (records.length === 0 || page >= totalPages) break
+    }
+    const users = Array.from(byId.values())
+    return {
+      users,
+      total: Math.max(total, users.length),
+      truncated: total > users.length,
+    }
+  }
+
   async getLogs(params: {
     category?: string
     agent_id?: string
@@ -2096,13 +2157,33 @@ class ApiClient {
       params
     const queryParams: Record<string, string | number> = { page, page_size }
     if (category) queryParams.category = category
+    // A caller-supplied filter must never drop the agent/user constraint:
+    // the logs endpoint is admin-scoped and would otherwise return other
+    // agents' interactions.
+    let filterObj: Record<string, unknown> | null = null
     if (filter) {
+      try {
+        const parsed = JSON.parse(filter)
+        filterObj =
+          parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+            ? (parsed as Record<string, unknown>)
+            : null
+      } catch {
+        filterObj = null
+      }
+    }
+    if (filterObj) {
+      if (agent_id) filterObj['context.log_data.agent_id'] = agent_id
+      if (user_id) filterObj['context.log_data.user_id'] = user_id
+      queryParams.filter = JSON.stringify(filterObj)
+    } else if (filter) {
+      // Invalid JSON: pass it through so the server reports the error as before.
       queryParams.filter = filter
     } else if (agent_id || user_id) {
-      const filterObj: Record<string, string> = {}
-      if (agent_id) filterObj["context.log_data.agent_id"] = agent_id
-      if (user_id) filterObj["context.log_data.user_id"] = user_id
-      queryParams.filter = JSON.stringify(filterObj)
+      const baseFilter: Record<string, string> = {}
+      if (agent_id) baseFilter['context.log_data.agent_id'] = agent_id
+      if (user_id) baseFilter['context.log_data.user_id'] = user_id
+      queryParams.filter = JSON.stringify(baseFilter)
     }
 
     const response = await this._withFallback(async (baseURL) => {

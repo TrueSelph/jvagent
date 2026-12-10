@@ -9,6 +9,10 @@ and [qualification record](../../../.planning/plans/2026-11-04-harness-rebuild-p
 the existing thought channel. It defaults to false and does not change model
 reasoning settings or tool visibility. See [the visibility contract](../../../.planning/runbooks/native-reasoning.md).
 
+A single Action may supply explicit native tools, official SDK toolsets, a script
+sandbox, and skill metadata together. The harness collects each declared capability
+([Action collection](native_harness_action.py:318)).
+
 Use one native execution Action and one worker. Declared Redis/Dynamo conversation
 ownership and non-single `WEB_CONCURRENCY` / `UVICORN_WORKERS` are refused until
 native distributed fencing is qualified ([guard](../../core/execution_owner.py:23)).

@@ -79,6 +79,7 @@ _RETIRE = {
     "lean_tool_threshold": "integer",
     "lean_presurface_k": "integer",
     "history_limit": "integer",
+    "hide_correlation": "boolean",
     "block_raw_tool_invocation": "boolean",
     "lock_active_flow": "boolean",
     "pinned_tools": "patterns",
@@ -132,6 +133,10 @@ def _retire_controls(
             )
         )
         retired[key] = reason
+        if key == "hide_correlation":
+            retired[key] = (
+                "Retired legacy correlation display. Native history uses typed SDK messages."
+            )
         if key == "pinned_tools":
             retired[key] = (
                 "Retired legacy tool pre-surfacing; official SDK Skills own discovery and activation, with host permissions independent"

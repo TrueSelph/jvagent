@@ -8,8 +8,63 @@ and this project adheres to [PEP 440](https://peps.python.org/pep-0440/) /
 
 ## [Unreleased]
 
+### Changed
+
+- **`IntroInteractAction` publishes dual-scope intro parameters.** On
+  `visitor.new_user` it now adds `intro.first_message` at both
+  `orchestration` and `response` scope with the configured `directive` text, so
+  the executive that authors the reply sees the custom intro (not only
+  ReplyAction compose). Agents should put the full intro in
+  `intro_interact_action.directive` and not duplicate it into
+  `orchestrator.system_prompt_extra`.
+
+- **Leadgen is LLM-driven.** Removed `ask_next` and the `pending_activation` guard;
+  capture/retrieve results now include `optional_fields` (the optional pool with
+  guidance) and `validation_errors`; the base procedure is generic (required first,
+  optional by guidance, content-first extraction, one question); validation is per
+  field and keeps valid values; declines bypass validators. Breaking for callers that
+  passed `ask_next`.
+
+- **Leadgen base procedure hardened.** A withheld value ("no organization",
+  "none", "n/a", "personal", "not provided") is captured as that field's
+  `decline_value` instead of the visitor's phrase; every value the message
+  supplies is captured in that same turn before any field question; and a `skipped`
+  (including sync thresholds not met), `no-op`, or `failed` sync is a hand-off that
+  has not run, so the reply says the request is saved but not yet sent instead of
+  closing on an acknowledgement. The open optional pool is capped at five keys
+  (`MAX_OPTIONAL_FIELDS`) so the directive stays a bounded menu. The optional ask
+  now names the need criterion ("the one this request needs") instead of a
+  permission, and the hand-off sentence is not repeated on later captures
+  (`_leadgen_handoff_stated`, reset when a snapshotted field changes).
+  `gap_fill.priority`, `qualification`, and `project_qualification` are accepted
+  and ignored. The failed-hand-off reply names `sync.sales_contact` (or the
+  action's `sales_contact`) only when one is configured.
+
 ### Fixed
 
+- **The hard-stop partial-compose no longer re-ships a claim the grounding
+  guard rejected.** When a turn stalls or exhausts its budget mid-task, the
+  one-shot finalize answer is now re-grounded before delivery instead of being
+  sent unconditionally. The loop's own retry notes (`(guard)`, `(parse)`,
+  `(truncated)`) are excluded from the grounding corpus — a `(guard)` note
+  quotes the rejected claim, so leaving it in would "verify" what the guard just
+  refused. Other parenthesized server-prep rows (`(task-resume)`,
+  `(proactive-task)`, `(skill-session)`) still count, because they can carry real
+  data the answer may legitimately restate. The re-check is scoped to
+  `grounding.verified_claims`; that path has no deflection budget, so an
+  unrelated guard (a missing hand-off sentence, say) must not replace a usable
+  answer with the generic stop. The re-check honors the existing
+  `grounding_max_deflections: 0` disable switch, so agents that opted out of
+  grounding enforcement (e.g. GDF) keep their prior behavior. If the composed
+  answer still fails grounding, the user gets the honest "couldn't complete"
+  notice. Normal final/reply egress is unchanged and still applies every guard
+  with its deflection budget.
+- **TTS media URLs work with authentication enabled.** `as_url=True` now returns
+  a signed proxy URL (`/p/{code}`) instead of the auth-protected
+  `/api/files/...` route, so WhatsApp/Messenger adapters and LLM providers can
+  fetch voice notes anonymously. Requires `JVSPATIAL_PROXY_ENABLED=true`; the
+  action logs a warning and falls back to the direct file route when proxy URLs
+  are unavailable.
 - **Handoff mode prompts corrected.** The consult/transfer trigger is now gated
   on the owning skill/tool having run ("after the owning skill or tool ran, the
   answer is not in this turn's tool results"), so it cannot fire before the first
