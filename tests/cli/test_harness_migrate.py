@@ -1659,3 +1659,67 @@ def test_model_callers_match_native_admission_without_provider_action(
         assert report["status"] == "already_native"
     else:
         assert candidate is not None and not report["blockers"]
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "stock",
+        "custom_endpoint",
+        "background",
+        "precedence",
+        "duplicate",
+        "unknown_model",
+    ],
+)
+def test_migrate_independent_suggestions(app: Path, case: str) -> None:
+    data = yaml.safe_load(source(app).read_text())
+    caller = {
+        "enabled": True,
+        "model": "gpt-4o-mini",
+        "model_action_type": "OpenAILanguageModelAction",
+        "num_suggestions": 3,
+    }
+    provider = {"enabled": True, "model": "gpt-4o-mini", "temperature": 0.2}
+    if case == "custom_endpoint":
+        provider["api_base"] = "https://example.invalid"
+    elif case == "background":
+        caller["run_in_background"] = True
+    elif case == "precedence":
+        caller["weight"] = -200
+    elif case == "unknown_model":
+        caller["model"] = "other"
+    data["actions"] = [
+        data["actions"][0],
+        {"action": "jvagent/litellm_lm"},
+        {"action": "jvagent/openai_lm", "context": provider},
+        {"action": "jvagent/suggestions", "context": caller},
+    ]
+    if case == "duplicate":
+        data["actions"].append(
+            {"action": "jvagent/suggestions", "context": caller.copy()}
+        )
+    source(app).write_text(yaml.safe_dump(data))
+    before = source(app).read_bytes()
+    report, candidate = plan_harness_migration(
+        app, "demo/bot", skill="answer", retire_unused_services=["jvagent/openai_lm"]
+    )
+    assert source(app).read_bytes() == before
+    if case == "stock":
+        assert candidate is not None and not report["blockers"]
+        migrated = next(
+            a["context"]
+            for a in candidate["actions"]
+            if a["action"] == "jvagent/suggestions"
+        )
+        assert migrated == {
+            "enabled": True,
+            "native_model": "openai-chat:gpt-4o-mini",
+            "num_suggestions": 3,
+        }
+        source(app).write_text(yaml.safe_dump(candidate))
+        assert plan_harness_migration(app, "demo/bot")[0]["status"] == "already_native"
+    else:
+        assert candidate is None and any(
+            "jvagent/suggestions" in r for r in report["blockers"]
+        )

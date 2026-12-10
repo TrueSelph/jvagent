@@ -7,9 +7,9 @@ message. The embeddable messenger renders those as agent-driven quick-reply
 chips (``extractSuggestions`` in jvmessenger); other channels ignore the empty
 message.
 
-Reusable and provider-agnostic: it resolves a model via ``model_action_type``
-(or any available LM when unset) and degrades to a no-op when no model is
-available or the model output can't be parsed — it never breaks the turn.
+Native turns use the declared tool-free SDK model after confirmed delivery.
+Legacy turns resolve a model via ``model_action_type`` or an available LM.
+Missing or unusable suggestions leave the published answer intact.
 
 Placement: runs after the Orchestrator (``weight`` 100 by default) so the reply
 exists, and only on **streaming** turns (the web/messenger path) so it never
@@ -194,6 +194,11 @@ class SuggestionsInteractAction(InteractAction):
         description="Always attempt suggestions regardless of routing.",
     )
 
+    native_model: str = attribute(
+        default="",
+        description="Explicit SDK model for foreground quick replies on a native-owned turn.",
+    )
+
     model_action_type: str = attribute(
         default="",
         description=(
@@ -263,19 +268,25 @@ class SuggestionsInteractAction(InteractAction):
                 await visitor.unrecord_action_execution()
                 return
 
-            lm = await self.get_model_action(required=False)
-            if lm is None:
-                logger.debug("SuggestionsInteractAction: no language model available")
-                await visitor.unrecord_action_execution()
-                return
+            native = (
+                bool(self.native_model)
+                or getattr(visitor, "_native_execution", False) is True
+            )
+            if native:
+                from jvagent.action.response.policy import egress_parameters
 
-            # Chips are user-facing text the agent puts in the user's mouth, so
-            # they are governed by the same response rules as a reply (ADR-0037
-            # §2.3). Without this the model could offer "Are you an AI?" or a
-            # closer the voice rules forbid — text that never passed a rule
-            # because it rides in metadata rather than in the reply body.
-            pool = list(getattr(interaction, "parameters", None) or [])
-            pool += reply_core_parameters()
+                turn = getattr(visitor, "_native_suggestion_turn", None)
+                if not self.native_model or turn is None or not reply:
+                    await visitor.unrecord_action_execution()
+                    return
+                pool = egress_parameters(interaction)
+            else:
+                lm = await self.get_model_action(required=False)
+                if lm is None:
+                    await visitor.unrecord_action_execution()
+                    return
+                pool = list(getattr(interaction, "parameters", None) or [])
+                pool += reply_core_parameters()
             rules = render_parameters(response_parameters(pool))
             system = self.system_prompt.format(
                 count=self.num_suggestions, max_words=self.max_words
@@ -293,19 +304,24 @@ class SuggestionsInteractAction(InteractAction):
                 "array of strings — fewer, or [], if the rest would be filler or "
                 "would require information only the user can supply."
             )
-            gen_kwargs: dict = {
-                "temperature": self.temperature,
-                "max_tokens": self.max_tokens,
-            }
-            if self.model:
-                gen_kwargs["model"] = self.model
+            if native:
+                text = await turn.complete(
+                    visitor, self, prompt=prompt, instructions=system
+                )
+            else:
+                gen_kwargs: dict = {
+                    "temperature": self.temperature,
+                    "max_tokens": self.max_tokens,
+                }
+                if self.model:
+                    gen_kwargs["model"] = self.model
 
-            text = await lm.generate(
-                prompt,
-                system=system,
-                calling_action_name=getattr(self, "name", None) or "suggestions",
-                **gen_kwargs,
-            )
+                text = await lm.generate(
+                    prompt,
+                    system=system,
+                    calling_action_name=getattr(self, "name", None) or "suggestions",
+                    **gen_kwargs,
+                )
             # Over-fetch candidates so filtering doesn't starve the count, then
             # drop unusable ones and cap. Emitting nothing is a valid outcome —
             # padding with filler is worse than no chips at all.
@@ -333,16 +349,27 @@ class SuggestionsInteractAction(InteractAction):
                 await visitor.unrecord_action_execution()
                 return
 
-            await self.publish(
-                visitor,
-                content="",
-                allow_empty=True,
-                category="user",
-                metadata={"suggestions": suggestions},
-                stream=False,
-            )
+            if native:
+                await visitor.response_bus.publish(
+                    session_id=visitor.session_id,
+                    content="",
+                    channel=visitor.channel,
+                    interaction_id=interaction.id,
+                    interaction=interaction,
+                    user_id=visitor.user_id,
+                    metadata={"suggestions": suggestions},
+                )
+            else:
+                await self.publish(
+                    visitor,
+                    content="",
+                    allow_empty=True,
+                    category="user",
+                    metadata={"suggestions": suggestions},
+                    stream=False,
+                )
         except Exception as e:  # never break the turn over suggestions
-            logger.error("SuggestionsInteractAction: %s", e, exc_info=True)
+            logger.warning("Suggestions request failed (%s)", type(e).__name__)
             await visitor.unrecord_action_execution()
 
     async def healthcheck(self) -> Union[bool, dict]:

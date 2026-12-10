@@ -358,6 +358,10 @@ def _plan_model_service(
                 action["action"]
                 for action in actions
                 if action["action"] not in _REVIEWED_CONSUMERS | _MODEL_SERVICES
+                and not (
+                    action["action"] == "jvagent/suggestions"
+                    and "jvagent/suggestions.native_model" in report["mappings"]
+                )
                 and not (retire_vision and action["action"] == "jvagent/vision")
             }
         )
@@ -712,6 +716,54 @@ def _migrate_script_policy(
                 )
 
 
+def _plan_suggestions(
+    actions: list[dict[str, Any]], owner: dict[str, Any], caller: dict[str, Any]
+) -> bool:
+    from jvagent.harness.suggestions import qualified_declaration
+
+    config = caller.get("context", {})
+    owner_config = owner.get("context", {})
+    if (
+        not isinstance(config, dict)
+        or not isinstance(owner_config, dict)
+        or set(caller) - {"action", "context"}
+    ):
+        return False
+    if sum(a["action"] == "jvagent/suggestions" for a in actions) != 1:
+        return False
+    proposed = dict(config)
+    if owner["action"] == "jvagent/orchestrator" and "native_model" not in config:
+        providers = [a for a in actions if a["action"] == "jvagent/openai_lm"]
+        if (
+            len(providers) != 1
+            or set(providers[0]) - {"action", "context"}
+            or config.get("model_action_type") != "OpenAILanguageModelAction"
+            or config.get("model") != "gpt-4o-mini"
+        ):
+            return False
+        provider = providers[0].get("context", {})
+        if (
+            not isinstance(provider, dict)
+            or set(provider) - {"enabled", "model", "temperature"}
+            or provider.get("enabled", True) is not True
+        ):
+            return False
+        proposed.pop("model")
+        proposed.pop("model_action_type")
+        proposed["native_model"] = "openai-chat:gpt-4o-mini"
+    if not qualified_declaration(
+        proposed.get("native_model"),
+        proposed.get("model", ""),
+        proposed.get("model_action_type", ""),
+        proposed.get("run_in_background", False),
+        proposed.get("weight", 100),
+        owner_config.get("weight", -200),
+    ):
+        return False
+    caller["context"] = proposed
+    return True
+
+
 def plan_harness_migration(
     app_root: Path,
     agent_name: str,
@@ -777,6 +829,7 @@ def plan_harness_migration(
     if len(owners) != 1:
         blockers.append("Exactly one declared execution owner is required")
         return report, None
+    owner = owners[0]
     for action in actions:
         if action["action"] in {
             "jvagent/suggestions",
@@ -784,10 +837,16 @@ def plan_harness_migration(
         }:
             caller = action.get("context", {})
             if not isinstance(caller, dict) or caller.get("enabled", True) is not False:
+                if action["action"] == "jvagent/suggestions" and _plan_suggestions(
+                    actions, owner, action
+                ):
+                    report["mappings"][
+                        "jvagent/suggestions.native_model"
+                    ] = "Foreground GPT-4o mini service with a shared native turn budget"
+                    continue
                 blockers.append(
                     f"{action['action']} needs a native model service before cutover"
                 )
-    owner = owners[0]
     if owner["action"] == "jvagent/native_harness":
         if not blockers:
             report["status"] = "already_native"

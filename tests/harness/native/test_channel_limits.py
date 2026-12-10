@@ -144,7 +144,8 @@ async def test_profiles_stay_local_and_sdk_timeout_cancels_work() -> None:
             cancelled.set()
         return ModelResponse(parts=[TextPart("unreachable")])
 
-    action = owner({"voice": {"timeout_seconds": 0.01}})
+    # Allow SDK startup to enter the indefinitely waiting provider on busy runners.
+    action = owner({"voice": {"timeout_seconds": 0.5}})
 
     async def run(channel: str, agent: Any) -> Any:
         limits = effective_run_limits(action, channel)

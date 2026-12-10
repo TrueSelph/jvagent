@@ -242,6 +242,9 @@ async def _history_for_run(
         settled = await store.latest_snapshot(run_id=identity)
         if settled is None or settled.conversation_id != session_id:
             raise NativeHistoryError("Native history has no scoped delivery checkpoint")
+        from jvagent.harness.suggestions import settle_delivered_suggestions
+
+        await settle_delivered_suggestions(previous, store, record)
         messages = await continue_run(store, run_id=identity)
         return messages, {"source_run_id": identity, "frontier": "delivered"}
     if run.get("status") not in {"failed", "cancelled"}:

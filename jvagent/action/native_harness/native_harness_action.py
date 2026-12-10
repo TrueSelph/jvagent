@@ -294,6 +294,9 @@ class NativeHarnessAction(InteractAction):
         for action in actions:
             if action.id != self.id and action.get_manifest().pattern_orchestrator:
                 raise RuntimeError("Configure only one harness execution Action")
+        from jvagent.core.execution_owner import native_suggestions_action
+
+        suggestions = native_suggestions_action(actions, self)
         if interaction.has_emitted():
             return
         if interaction.native_run:
@@ -621,6 +624,7 @@ class NativeHarnessAction(InteractAction):
             )
         await interaction.save()
         try:
+            deadline = asyncio.get_running_loop().time() + limits["timeout_seconds"]
             with bind_dispatch_context(visitor):
                 result = await run_native_agent(
                     agent,
@@ -701,6 +705,27 @@ class NativeHarnessAction(InteractAction):
                     "status": "delivery_unknown",
                 }
                 raise
+            if (
+                suggestions is not None
+                and task_spec is None
+                and getattr(visitor, "stream", False)
+            ):
+                from jvagent.harness.suggestions import NativeSuggestionTurn
+
+                visitor._native_suggestion_turn = NativeSuggestionTurn(
+                    interaction=interaction,
+                    action_id=suggestions.id,
+                    step_store=step_store,
+                    spend_store=spend_store,
+                    parent_run_id=run_id,
+                    session_id=visitor.session_id,
+                    user_id=caller_user_id,
+                    limits=limits,
+                    conversation_limit=self.max_conversation_cost_usd,
+                    settings=self.model_settings,
+                    usage=usage,
+                    deadline=deadline,
+                )
         except asyncio.CancelledError:
             receipt = interaction.native_run
             delivery_started = receipt.get("status") in {

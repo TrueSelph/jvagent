@@ -87,7 +87,7 @@ async def reserve_unknown_usage(
         or usd > Decimal("999999.999999")
         or usd != usd.quantize(Decimal("0.000001"))
         or interaction.native_run.get("status")
-        not in {"failed", "cancelled", "running"}
+        not in {"failed", "cancelled", "running", "delivered"}
         or not interaction.native_run.get("run_id")
         or not actor
         or not evidence
@@ -116,6 +116,12 @@ async def reserve_unknown_usage(
             user_id=conversation.user_id,
             session_id=conversation.session_id,
         )
+        if interaction.native_run.get(
+            "status"
+        ) == "delivered" and not has_usage_reserve(interaction):
+            raise ValueError(
+                "Delivered execution has no eligible unknown service usage"
+            )
     except NativeHistoryError as error:
         if str(error) != "Previous provider usage requires reconciliation":
             from jvagent.harness.accounting import project_native_usage
@@ -142,7 +148,7 @@ async def reserve_unknown_usage(
         interaction.compute_usage()
         await interaction.save()
         await flush_deferred_entities(interaction, strict=True)
-        current = recovery_digest(interaction)
+    current = recovery_digest(interaction)
     digest = current
     prior = interaction.native_run.get("usage_reserve")
     proposal = {

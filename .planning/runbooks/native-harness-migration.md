@@ -8,6 +8,12 @@ compatibility, state migration, cutover and engine deletion. Existing released
 artifacts remain the rollback boundary. Do not point an unqualified candidate at
 an existing production graph.
 
+## Streaming quick replies
+
+For an enabled foreground `jvagent/suggestions` placed after the owner, the planner maps an explicit `OpenAILanguageModelAction` and `gpt-4o-mini` on the reviewed default OpenAI service to `native_model: openai-chat:gpt-4o-mini`. Review the provider endpoint and credentials in the target environment. Configurations with custom service settings, an ambiguous caller or unsupported models require separate migration. See `jvagent/cli/harness_migrate.py:719`.
+
+The optional request consumes the parent turn's remaining budget. An empty model result produces no chips. If a service request has unknown cost, inspect and reconcile the existing usage reserve before continuing the conversation. The published answer remains in its original delivery checkpoint. See `jvagent/harness/suggestions.py:32` and the [reference browser results](../reviews/2026-12-10-pr260-harness-integration.md#native-suggestions-on-the-reference-storefront-profile).
+
 ## Plan and review
 
 Use the qualified native dependency profile and the app's existing skill assets:

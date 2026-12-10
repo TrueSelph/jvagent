@@ -86,6 +86,7 @@ class InteractWalker(Walker):
     # Walker state
     _host_system_context: Optional[str] = PrivateAttr(default=None)
     _native_execution: bool = PrivateAttr(default=False)
+    _native_suggestion_turn: Any = PrivateAttr(default=None)
     _native_task_dispatch: Any = PrivateAttr(default=None)
     _public_identity: Any = PrivateAttr(default=None)
     _public_identity_request: Any = PrivateAttr(default=None)
