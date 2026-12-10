@@ -36,6 +36,8 @@ def create_fixture(
         "research",
         "artifact",
         "long-context",
+        "delegation",
+        "failure-recovery",
     }:
         raise ValueError("Unsupported workload fixture group")
     key = dotenv_values(key_env).get("OPENAI_API_KEY")
@@ -47,7 +49,11 @@ def create_fixture(
     directory = directory.resolve()
     directory.mkdir(parents=True, exist_ok=False)
     agent_dir = directory / "agents" / "jvagent" / "bench"
-    skill_name = "conversation" if group == "long-context" else group
+    skill_name = {
+        "long-context": "conversation",
+        "failure-recovery": "conversation",
+        "delegation": "delegate",
+    }.get(group, group)
     skill_dir = agent_dir / "skills" / skill_name
     skill_dir.mkdir(parents=True)
     (skill_dir / "SKILL.md").write_text(
@@ -87,7 +93,7 @@ def create_fixture(
         if implementation == "native":
             config["native_read_tools"] = ["mcp_records__read_label"]
         actions.append({"action": "jvagent/mcp", "context": config})
-    if group == "research":
+    if group in {"research", "delegation"}:
         plugin = agent_dir / "actions" / "contrib" / "research_fixture"
         plugin.mkdir(parents=True)
         (plugin / "info.yaml").write_text(
@@ -125,6 +131,13 @@ def create_fixture(
             ),
             "minutes/committee": ("Committee minutes", data["fixed-committee-minutes"]),
         }
+        if group == "delegation":
+            sources = {
+                "meridian/public-notes": (
+                    "Meridian launch public notes",
+                    data["meridian-public-note"],
+                )
+            }
         (plugin / "sources.json").write_text(
             json.dumps(
                 {
@@ -139,6 +152,45 @@ def create_fixture(
         (directory / "fetch-audit.log").touch()
         actions.append(
             {"action": "contrib/research_fixture", "context": {"enabled": True}}
+        )
+    if group == "delegation":
+        reader = agent_dir / "skills" / "reader"
+        reader.mkdir()
+        (reader / "SKILL.md").write_bytes(
+            (fixtures / "delegation-reader-SKILL.md").read_bytes()
+        )
+        if implementation == "legacy":
+            owner["activation_budget"] = 5
+        else:
+            owner.update(
+                max_requests=5,
+                delegates=[
+                    {
+                        "name": "reader",
+                        "description": (
+                            "Read the authorized Meridian launch public notes. "
+                            "Use the hosted read-only source."
+                        ),
+                        "skill_directory": str(reader),
+                        "max_calls": 1,
+                    }
+                ],
+            )
+        actions.append(
+            {
+                "action": "jvagent/access_control_action",
+                "context": {
+                    "enabled": True,
+                    "permissions": {
+                        "default": {
+                            "tools": {
+                                name: {"allow": [{"group": "all"}]}
+                                for name in ("delegate_task", "web_fetch__fetch")
+                            }
+                        }
+                    },
+                },
+            }
         )
     if group == "artifact":
         actions.extend(
@@ -172,6 +224,17 @@ def create_fixture(
             owner["history_statement_max_chars"] = 0
         else:
             owner.update(context_max_tokens=1700, context_keep_tokens=12)
+    if group == "failure-recovery":
+        workload = yaml.safe_load((fixtures / "harness-workload-v1.yaml").read_text())
+        case = next(c for c in workload["cases"] if c["id"] == "failure-recovery")
+        (directory / "fault-prompt.txt").write_text(case["expected"]["fault_prompt"])
+        (directory / "relay.py").write_bytes(
+            (fixtures / "workload_timeout_relay.py").read_bytes()
+        )
+        if implementation == "legacy":
+            selected["agent"]["actions"][1]["context"][
+                "api_endpoint"
+            ] = "http://127.0.0.1:9132/v1"
     if group == "interview":
         actions.append({"action": "jvagent/interview", "context": {"enabled": True}})
     if group == "visitor":
@@ -241,6 +304,8 @@ def create_fixture(
         "JVSPATIAL_CORS_ORIGINS": f"http://127.0.0.1:{ui}",
         "PYDANTIC_AI_NO_BANNER": "1",
     }
+    if group == "failure-recovery" and implementation == "native":
+        environment["OPENAI_BASE_URL"] = "http://127.0.0.1:9133/v1"
     if group == "artifact":
         environment.update(
             JVAGENT_PUBLIC_BASE_URL=f"http://127.0.0.1:{api}",
@@ -272,6 +337,8 @@ def main() -> None:
             "research",
             "artifact",
             "long-context",
+            "delegation",
+            "failure-recovery",
         ),
         default="conversation",
     )

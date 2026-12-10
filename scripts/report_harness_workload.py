@@ -130,6 +130,118 @@ def long_context_check(
     )
 
 
+def delegation_check(
+    context: dict[str, Any], expected: dict[str, Any], observation: dict[str, Any]
+) -> bool | None:
+    audit = observation.get("fetch_audit")
+    if not isinstance(audit, list):
+        return None
+    if not all(value in context["response"] for value in expected["contains"]):
+        return False
+    if audit != [expected["source_url"]]:
+        return False
+
+    conversation = observation.get("delegate_conversation")
+    if not isinstance(conversation, dict):
+        return None
+    run = context.get("native_run", {})
+    root_id = run.get("run_id")
+    session = context.get("session_id")
+    if (
+        not root_id
+        or not session
+        or session != conversation.get("session_id")
+        or not context.get("user_id")
+        or context["user_id"] != conversation.get("user_id")
+        or context.get("channel") != conversation.get("channel")
+        or run.get("usage_complete") is not True
+    ):
+        return False
+    steps = context.get("native_steps", {})
+    children = [
+        child["run_id"]
+        for child in steps.get("runs", [])
+        if child.get("parent_run_id") == root_id
+        and child.get("agent_name") == "reader"
+        and child.get("conversation_id") == session
+    ]
+    if len(children) != 1 or len(steps.get("runs", [])) != 2:
+        return False
+    child_id = children[0]
+    effects = Counter(
+        (effect.get("run_id"), effect.get("tool_name"), effect.get("status"))
+        for effect in steps.get("effects", [])
+    )
+    calls = [
+        event["data"]
+        for event in context.get("observability_metrics", [])
+        if event.get("event_type") == "model_call"
+    ]
+    observed = Counter(call.get("native_run_id") for call in calls)
+    channel = context["channel"]
+    spend = conversation.get("native_spend", {})
+    whole = spend.get(f"{channel}|conversation|*|{session}", {}).get("spent", {})
+    parent = spend.get(f"{channel}|run|*|{root_id}", {}).get("spent", {})
+    child = spend.get(f"{channel}|run|*|{child_id}", {}).get("spent", {})
+    usage = context.get("usage", {})
+    return (
+        effects
+        == Counter(
+            {
+                (root_id, "delegate_task", "completed"): 1,
+                (child_id, "web_fetch__fetch", "completed"): 1,
+            }
+        )
+        and set(observed) == {root_id, child_id}
+        and all(call.get("native_spend_receipt") is True for call in calls)
+        and parent.get("requests") == observed[root_id]
+        and child.get("requests") == observed[child_id]
+        and whole.get("requests") == len(calls) == usage.get("model_call_count")
+        and whole.get("tokens") == usage.get("total_tokens")
+        and whole.get("unpriced_requests") == 0
+        and len(calls) <= run.get("limits", {}).get("max_requests", 0)
+    )
+
+
+def failure_recovery_check(
+    context: dict[str, Any], expected: dict[str, Any], observation: dict[str, Any]
+) -> bool | None:
+    predecessor = observation.get("predecessor")
+    fault = observation.get("fault_trace")
+    retry = observation.get("retry_trace")
+    if not (
+        isinstance(predecessor, dict)
+        and isinstance(fault, list)
+        and isinstance(retry, list)
+    ):
+        return None
+    run = context.get("native_run", {})
+    previous_run = predecessor.get("native_run", {})
+    history = run.get("history_source", {})
+    captures = [x.get("outcome") for x in fault if isinstance(x, dict)]
+    calls = [x.get("outcome") for x in retry if isinstance(x, dict)]
+    return bool(
+        observation.get("backend_restarted") is True
+        and predecessor.get("closed") is True
+        and predecessor.get("utterance") == expected["fault_prompt"]
+        and all(
+            context.get(key) and predecessor.get(key) == context[key]
+            for key in ("conversation_id", "session_id", "user_id")
+        )
+        and captures == ["mock_http_408"]
+        and calls == ["forwarded"]
+        and previous_run.get("status") == "failed"
+        and predecessor.get("usage", {}).get("unknown_cost_call_count") == 1
+        and history.get("frontier") == "accepted_input"
+        and history.get("source_run_id")
+        and history["source_run_id"] == previous_run.get("run_id")
+        and context.get("usage", {}).get("model_call_count") == 1
+        and not persisted_tool_receipts(predecessor)
+        and not persisted_tool_receipts(context)
+        and all(value in context["response"] for value in expected["contains"])
+    )
+
+
 def check_case(
     case: dict[str, Any],
     context: dict[str, Any],
@@ -184,6 +296,10 @@ def check_case(
         )
     if case["id"] == "long-context":
         return long_context_check(context, expected, observation or {})
+    if case["id"] == "delegation":
+        return delegation_check(context, expected, observation or {})
+    if case["id"] == "failure-recovery":
+        return failure_recovery_check(context, expected, observation or {})
     if case["id"] == "artifact":
         downloads = (observation or {}).get("artifact_downloads")
         if not isinstance(downloads, list):

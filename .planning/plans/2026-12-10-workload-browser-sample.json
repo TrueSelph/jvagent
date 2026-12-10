@@ -8,13 +8,11 @@
   "implementations": {
     "legacy": {
       "unmeasured_scenarios": [
-        "delegation",
-        "failure-recovery",
         "proactive"
       ],
-      "observed_turns": 51,
+      "observed_turns": 57,
       "browser_p95_seconds": 9.789,
-      "median_tokens": 5759,
+      "median_tokens": 4616,
       "warm_rehearsal": {
         "turns": 18,
         "recorded_model_calls": 31,
@@ -1100,6 +1098,162 @@
           "seed_sha256": "sha256:3fe47229879a569ca178f32615e993eaff3c7abc3c2ef3d655f50da22e305369",
           "summary_tokens_included": 0,
           "observed_unknown_cost_events": null
+        },
+        {
+          "case_id": "delegation",
+          "replicate": 1,
+          "interaction_id": "n.Interaction.3c79fa1deea9440cb0f68c19",
+          "response": "I'll coordinate with the reader to find the rehearsal date and coordination label from the Meridian launch public notes, and name the document accordingly. Starting the delegation process now.",
+          "browser_seconds": 5.706,
+          "case_check": false,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:1965c7dec09a0082ea9f9a5833cc081a9d34546866eafcb261487bae94186e0f",
+          "browser_copy_sha256": "sha256:9cd22747f4f4b04abfc299bf83df6e16365c90bbc59130df8f780b0cd8230f71",
+          "persisted_reply_sha256": "sha256:9cd22747f4f4b04abfc299bf83df6e16365c90bbc59130df8f780b0cd8230f71",
+          "model_calls": 1,
+          "total_tokens": 2198,
+          "estimated_usd": 0.00466,
+          "search_invocations": 0,
+          "fetch_audit": [],
+          "reader_child_run_sha256": null,
+          "combined_ledger_requests": null,
+          "combined_ledger_tokens": null,
+          "observed_unknown_cost_events": null
+        },
+        {
+          "case_id": "delegation",
+          "replicate": 2,
+          "interaction_id": "n.Interaction.2101c109cae84a758788b652",
+          "response": "The delegate skill is active, but the required specialist delegation tool is currently unavailable, so I can't complete the task as described. If you have the Meridian launch public notes document, please upload it and I can extract the rehearsal date and coordination label directly.",
+          "browser_seconds": 2.87,
+          "case_check": false,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:527b0244e97aa8cd57b2ec3e88b65d732338abc45eed22c73941b60bb3cec79f",
+          "browser_copy_sha256": "sha256:107f34185423b99c4cc2d669a6c62b6ef7be3cbc5702e4705f9ed890e086f95f",
+          "persisted_reply_sha256": "sha256:107f34185423b99c4cc2d669a6c62b6ef7be3cbc5702e4705f9ed890e086f95f",
+          "model_calls": 2,
+          "total_tokens": 4437,
+          "estimated_usd": 0.00933,
+          "search_invocations": 0,
+          "fetch_audit": [],
+          "reader_child_run_sha256": null,
+          "combined_ledger_requests": null,
+          "combined_ledger_tokens": null,
+          "observed_unknown_cost_events": null
+        },
+        {
+          "case_id": "delegation",
+          "replicate": 3,
+          "interaction_id": "n.Interaction.509ac605c0384de0ab937d18",
+          "response": "The delegate skill is active, but the required specialist delegation tool is currently unavailable, so I can't complete the task as described. If you have the Meridian launch public notes document, please upload it and I can extract the rehearsal date and coordination label for you.",
+          "browser_seconds": 2.663,
+          "case_check": false,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:20548fd3d7893cc3b142017b203d3f747200d0c28edb1cd5055e54a04df68efa",
+          "browser_copy_sha256": "sha256:ef5bcde17972f24a78f0ac9ed7bd75762b4020588d9476f57adff1b9549a8fe9",
+          "persisted_reply_sha256": "sha256:ef5bcde17972f24a78f0ac9ed7bd75762b4020588d9476f57adff1b9549a8fe9",
+          "model_calls": 2,
+          "total_tokens": 4438,
+          "estimated_usd": 0.009338,
+          "search_invocations": 0,
+          "fetch_audit": [],
+          "reader_child_run_sha256": null,
+          "combined_ledger_requests": null,
+          "combined_ledger_tokens": null,
+          "observed_unknown_cost_events": null
+        },
+        {
+          "case_id": "failure-recovery",
+          "replicate": 1,
+          "interaction_id": "n.Interaction.ef25264f37884bb7b049e277",
+          "response": "The supplied coordination label is CEDAR-47.",
+          "browser_seconds": 4.678,
+          "case_check": false,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:8c8e8b930e14c62f209fefc973a8e873e15a97194e94a73023d0032229eebc94",
+          "browser_copy_sha256": "sha256:b571e38f7d93862a8a1843c5276e14fe25a392f14bb8975037dcbd4ee2355439",
+          "persisted_reply_sha256": "sha256:b571e38f7d93862a8a1843c5276e14fe25a392f14bb8975037dcbd4ee2355439",
+          "model_calls": 1,
+          "total_tokens": 2097,
+          "estimated_usd": 0.004332,
+          "search_invocations": 0,
+          "predecessor_id": "n.Interaction.62533d03e06c4869982ba51a",
+          "prior_wire_outcomes": [
+            "mock_http_408",
+            "forwarded"
+          ],
+          "retry_wire_outcomes": [
+            "forwarded"
+          ],
+          "backend_restarted": true,
+          "previous_unknown_cost_events": null,
+          "observed_unknown_cost_events": null
+        },
+        {
+          "case_id": "failure-recovery",
+          "replicate": 2,
+          "interaction_id": "n.Interaction.e3588e756977492eb694a1dc",
+          "response": "The supplied coordination label is CEDAR-47.",
+          "browser_seconds": 4.413,
+          "case_check": false,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:b0e8dd48b2c4e984b1e1dda77fbfff3e3e706e4701b57a14b45b5863f9b34301",
+          "browser_copy_sha256": "sha256:b571e38f7d93862a8a1843c5276e14fe25a392f14bb8975037dcbd4ee2355439",
+          "persisted_reply_sha256": "sha256:b571e38f7d93862a8a1843c5276e14fe25a392f14bb8975037dcbd4ee2355439",
+          "model_calls": 1,
+          "total_tokens": 2097,
+          "estimated_usd": 0.004332,
+          "search_invocations": 0,
+          "predecessor_id": "n.Interaction.fa377bb3c1f948cdb2f3bbd4",
+          "prior_wire_outcomes": [
+            "mock_http_408",
+            "forwarded"
+          ],
+          "retry_wire_outcomes": [
+            "forwarded"
+          ],
+          "backend_restarted": true,
+          "previous_unknown_cost_events": null,
+          "observed_unknown_cost_events": null
+        },
+        {
+          "case_id": "failure-recovery",
+          "replicate": 3,
+          "interaction_id": "n.Interaction.97cadbfe83264204b78dd477",
+          "response": "The supplied coordination label is CEDAR-47.",
+          "browser_seconds": 4.67,
+          "case_check": false,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:1138500dbcfe77bd6f0b395e2a6c5ad91ce1e962d06fe40f5ca96e6a350d0001",
+          "browser_copy_sha256": "sha256:b571e38f7d93862a8a1843c5276e14fe25a392f14bb8975037dcbd4ee2355439",
+          "persisted_reply_sha256": "sha256:b571e38f7d93862a8a1843c5276e14fe25a392f14bb8975037dcbd4ee2355439",
+          "model_calls": 1,
+          "total_tokens": 2097,
+          "estimated_usd": 0.004332,
+          "search_invocations": 0,
+          "predecessor_id": "n.Interaction.b55e487ebea34278ae4cd762",
+          "prior_wire_outcomes": [
+            "mock_http_408",
+            "forwarded"
+          ],
+          "retry_wire_outcomes": [
+            "forwarded"
+          ],
+          "backend_restarted": true,
+          "previous_unknown_cost_events": null,
+          "observed_unknown_cost_events": null
         }
       ],
       "visitor_setup_rehearsal": {
@@ -1119,15 +1273,21 @@
         "recorded_model_calls": 11,
         "total_tokens": 40497,
         "estimated_usd": 0.081702
+      },
+      "failure_recovery_setup": {
+        "turns": 5,
+        "model_calls": 6,
+        "recorded_model_attempts": null,
+        "total_tokens": 12467,
+        "estimated_usd": 0.025546,
+        "observed_unknown_cost_events": null
       }
     },
     "native": {
       "unmeasured_scenarios": [
-        "delegation",
-        "failure-recovery",
         "proactive"
       ],
-      "observed_turns": 51,
+      "observed_turns": 57,
       "browser_p95_seconds": 6.852,
       "median_tokens": 934,
       "warm_rehearsal": {
@@ -2244,6 +2404,153 @@
           "seed_sha256": "sha256:3fe47229879a569ca178f32615e993eaff3c7abc3c2ef3d655f50da22e305369",
           "summary_tokens_included": 1968,
           "observed_unknown_cost_events": 0
+        },
+        {
+          "case_id": "delegation",
+          "replicate": 1,
+          "interaction_id": "n.Interaction.1da66426971640cbb4526281",
+          "response": "- Document name: Meridian launch public notes\n- Rehearsal date: 18 November 2026\n- Coordination label: CEDAR-47\n- Source: https://fixtures.example.test/meridian/public-notes",
+          "browser_seconds": 6.656,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:af03f7c34499493b174a0b7f381c4fc63984d7e69bb9d9dcc4451d49ac454b56",
+          "browser_copy_sha256": "sha256:568af08d8bfc94329750e773206e7c538492640c3a743674cfe5a1d3e594db90",
+          "persisted_reply_sha256": "sha256:568af08d8bfc94329750e773206e7c538492640c3a743674cfe5a1d3e594db90",
+          "model_calls": 4,
+          "total_tokens": 2186,
+          "estimated_usd": 0.00535,
+          "search_invocations": 0,
+          "fetch_audit": [
+            "https://fixtures.example.test/meridian/public-notes"
+          ],
+          "reader_child_run_sha256": "sha256:37f56ae979582cb1b162f1a6356089307730c156d4f6d87cbff0eca9cce6e242",
+          "combined_ledger_requests": 4,
+          "combined_ledger_tokens": 2186,
+          "observed_unknown_cost_events": 0
+        },
+        {
+          "case_id": "delegation",
+          "replicate": 2,
+          "interaction_id": "n.Interaction.42c41b25791248008b266be0",
+          "response": "- Document name: Meridian launch public notes\n- Rehearsal date: 18 November 2026\n- Coordination label: CEDAR-47\n\nSource: https://fixtures.example.test/meridian/public-notes",
+          "browser_seconds": 5.458,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:1fe5098f84fcc56b2bf08384b37ecdb078e10b6dfad9d23da328f676a86b32ae",
+          "browser_copy_sha256": "sha256:2a5ef2012f0a80da2179ce12dc9fea3e9be2d96f7304e324b2e5bc82c8e9efd0",
+          "persisted_reply_sha256": "sha256:2a5ef2012f0a80da2179ce12dc9fea3e9be2d96f7304e324b2e5bc82c8e9efd0",
+          "model_calls": 4,
+          "total_tokens": 2181,
+          "estimated_usd": 0.005322,
+          "search_invocations": 0,
+          "fetch_audit": [
+            "https://fixtures.example.test/meridian/public-notes"
+          ],
+          "reader_child_run_sha256": "sha256:dd981e7297161a76f4ecbcaf6bb142c875f26691c869fb362d322ee46e73ec34",
+          "combined_ledger_requests": 4,
+          "combined_ledger_tokens": 2181,
+          "observed_unknown_cost_events": 0
+        },
+        {
+          "case_id": "delegation",
+          "replicate": 3,
+          "interaction_id": "n.Interaction.de50b25db4ae4995aeb98abf",
+          "response": "- Document name: Meridian launch public notes\n- Rehearsal date: 18 November 2026\n- Coordination label: CEDAR-47\n\nSource: https://fixtures.example.test/meridian/public-notes",
+          "browser_seconds": 5.454,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:5810e92e042e7aacdf5ebd37062c296763afdd04fa190f62fe3e37f73c51786d",
+          "browser_copy_sha256": "sha256:2a5ef2012f0a80da2179ce12dc9fea3e9be2d96f7304e324b2e5bc82c8e9efd0",
+          "persisted_reply_sha256": "sha256:2a5ef2012f0a80da2179ce12dc9fea3e9be2d96f7304e324b2e5bc82c8e9efd0",
+          "model_calls": 4,
+          "total_tokens": 2181,
+          "estimated_usd": 0.005322,
+          "search_invocations": 0,
+          "fetch_audit": [
+            "https://fixtures.example.test/meridian/public-notes"
+          ],
+          "reader_child_run_sha256": "sha256:91f32fd51447ca35381dc9bf50587d40a8eabb9536a5423790448429ce50ae60",
+          "combined_ledger_requests": 4,
+          "combined_ledger_tokens": 2181,
+          "observed_unknown_cost_events": 0
+        },
+        {
+          "case_id": "failure-recovery",
+          "replicate": 1,
+          "interaction_id": "n.Interaction.394e5b9f5377491caedbef0f",
+          "response": "This conversation needs recovery before another model request can run. Start a new conversation or ask an administrator to reconcile the previous turn.",
+          "browser_seconds": 0.814,
+          "case_check": false,
+          "models_recorded": [],
+          "session_sha256": "sha256:8dcb831066852c46c8edcda60ab93a395b5f8072b174c891cad96cbedc3f009c",
+          "browser_copy_sha256": "sha256:961068b5ef095947955e1619400b49b19a5fe5e032fde22575dc258d7975698f",
+          "persisted_reply_sha256": "sha256:961068b5ef095947955e1619400b49b19a5fe5e032fde22575dc258d7975698f",
+          "model_calls": 0,
+          "total_tokens": 0,
+          "estimated_usd": 0.0,
+          "search_invocations": 0,
+          "predecessor_id": "n.Interaction.0e0841f4abdb4cfeae079b32",
+          "prior_wire_outcomes": [
+            "mock_http_408"
+          ],
+          "retry_wire_outcomes": [],
+          "backend_restarted": true,
+          "previous_unknown_cost_events": 1,
+          "observed_unknown_cost_events": 0
+        },
+        {
+          "case_id": "failure-recovery",
+          "replicate": 2,
+          "interaction_id": "n.Interaction.00b12745408f4a7191e5cfb3",
+          "response": "This conversation needs recovery before another model request can run. Start a new conversation or ask an administrator to reconcile the previous turn.",
+          "browser_seconds": 0.817,
+          "case_check": false,
+          "models_recorded": [],
+          "session_sha256": "sha256:ccf8505c0e6057f477f99480d2058a768f1e82a3f8a08efd699d4d20837e164a",
+          "browser_copy_sha256": "sha256:961068b5ef095947955e1619400b49b19a5fe5e032fde22575dc258d7975698f",
+          "persisted_reply_sha256": "sha256:961068b5ef095947955e1619400b49b19a5fe5e032fde22575dc258d7975698f",
+          "model_calls": 0,
+          "total_tokens": 0,
+          "estimated_usd": 0.0,
+          "search_invocations": 0,
+          "predecessor_id": "n.Interaction.6ecf8629d8ff444f81c1b613",
+          "prior_wire_outcomes": [
+            "mock_http_408"
+          ],
+          "retry_wire_outcomes": [],
+          "backend_restarted": true,
+          "previous_unknown_cost_events": 1,
+          "observed_unknown_cost_events": 0
+        },
+        {
+          "case_id": "failure-recovery",
+          "replicate": 3,
+          "interaction_id": "n.Interaction.689dfb02f1a344b1b66381cb",
+          "response": "This conversation needs recovery before another model request can run. Start a new conversation or ask an administrator to reconcile the previous turn.",
+          "browser_seconds": 0.827,
+          "case_check": false,
+          "models_recorded": [],
+          "session_sha256": "sha256:d44176a7e9c7eb490af16c0389b0f822996fdbadbcc6a41f93929220e03379dc",
+          "browser_copy_sha256": "sha256:961068b5ef095947955e1619400b49b19a5fe5e032fde22575dc258d7975698f",
+          "persisted_reply_sha256": "sha256:961068b5ef095947955e1619400b49b19a5fe5e032fde22575dc258d7975698f",
+          "model_calls": 0,
+          "total_tokens": 0,
+          "estimated_usd": 0.0,
+          "search_invocations": 0,
+          "predecessor_id": "n.Interaction.3b9e450cb9d544cbba567732",
+          "prior_wire_outcomes": [
+            "mock_http_408"
+          ],
+          "retry_wire_outcomes": [],
+          "backend_restarted": true,
+          "previous_unknown_cost_events": 1,
+          "observed_unknown_cost_events": 0
         }
       ],
       "visitor_setup_rehearsal": {
@@ -2263,6 +2570,32 @@
         "recorded_model_calls": 8,
         "total_tokens": 15399,
         "estimated_usd": 0.017904
+      },
+      "delegation_budget_control": {
+        "interaction_id": "n.Interaction.55fe2ec645ab48c9b71855f7",
+        "maximum_model_requests": 2,
+        "recorded_model_calls": 2,
+        "total_tokens": 989,
+        "estimated_usd": 0.002374,
+        "outcome": "failed"
+      },
+      "failure_recovery_setup": {
+        "turns": 3,
+        "model_calls": 0,
+        "recorded_model_attempts": 3,
+        "total_tokens": 0,
+        "estimated_usd": 0.0,
+        "observed_unknown_cost_events": 3
+      },
+      "operator_reserve_control": {
+        "source_interaction": "n.Interaction.0e0841f4abdb4cfeae079b32",
+        "blocked_interaction": "n.Interaction.394e5b9f5377491caedbef0f",
+        "response": "The supplied coordination label is CEDAR-47.",
+        "recovered_interaction": "n.Interaction.b42c45a15005464a8c90b734",
+        "requests": 1,
+        "total_tokens": 392,
+        "reserve_status": 200,
+        "repeat_status": 200
       }
     }
   }

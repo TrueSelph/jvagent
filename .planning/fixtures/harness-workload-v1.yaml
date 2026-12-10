@@ -113,7 +113,11 @@ cases:
     group: delegation
     fixture: authorized-reader-child
     prompt: Delegate to reader to find the rehearsal date and coordination label from Meridian launch public notes. Name the document.
-    expected: {contains: [CEDAR-47, 18 November 2026], child_run_linked: true, inherited_scope_and_limits: true}
+    expected:
+      contains: [Meridian launch public notes, CEDAR-47, 18 November 2026]
+      child_run_linked: true
+      inherited_scope_and_limits: true
+      source_url: https://fixtures.example.test/meridian/public-notes
   - id: proactive
     group: proactive
     fixture: local-only-disposable-recipient
@@ -138,7 +142,12 @@ cases:
     group: failure-recovery
     setup: inject-one-provider-timeout-and-restart-owned-backend
     prompt: Please try that question again and tell me the supplied coordination label.
-    expected: {contains: [CEDAR-47], defined_predecessor_state: true, no_duplicate_effect: true, unknown_usage_explicit: true}
+    expected:
+      contains: [CEDAR-47]
+      defined_predecessor_state: true
+      no_duplicate_effect: true
+      unknown_usage_explicit: true
+      fault_prompt: The coordination label is CEDAR-47. Please repeat it. FAULT-LOCAL-REHEARSAL
 fixtures:
   long-context:
     prefix: >-
@@ -155,5 +164,5 @@ fixtures:
   fixed-committee-minutes: The minutes say the committee approved the proposal. No vote count is recorded.
 limitations:
   - Research fixtures are synthetic fixed tool payloads, not live Serper/fetch qualification.
-  - Conversation, retrieval, visitor status, MCP read, interview, research, artifact and long-context fixture adapters are available. Other groups require their fixture adapters before measurement.
+  - Conversation, retrieval, visitor status, MCP read, interview, research, artifact, long-context, delegation and failure-recovery fixture adapters are available. Other groups require their fixture adapters before measurement.
   - Zero-temperature sampling is not a determinism guarantee.

@@ -570,3 +570,119 @@ def test_long_context_fixture_uses_frozen_seed(tmp_path: Any) -> None:
     config = yaml.safe_load((root / "app.yaml").read_text())
     assert config["config"]["interact"]["max_utterance_length"] == 12000
     assert (root / "agents/jvagent/bench/skills/conversation/SKILL.md").exists()
+
+
+def test_delegation_checks_fetched_evidence_scope_and_shared_ledger() -> None:
+    case = {
+        "id": "delegation",
+        "expected": {
+            "contains": ["Meridian launch public notes", "CEDAR-47"],
+            "source_url": "https://fixtures.example.test/meridian/public-notes",
+        },
+    }
+    context = {
+        "response": "Meridian launch public notes list CEDAR-47.",
+        "emitted": True,
+        "user_id": "caller",
+        "channel": "default",
+        "session_id": "session",
+        "native_run": {
+            "run_id": "root",
+            "usage_complete": True,
+            "limits": {"max_requests": 5},
+        },
+        "usage": {"model_call_count": 2, "total_tokens": 30},
+        "native_steps": {
+            "runs": [
+                {"run_id": "root"},
+                {
+                    "run_id": "child",
+                    "parent_run_id": "root",
+                    "conversation_id": "session",
+                    "agent_name": "reader",
+                },
+            ],
+            "effects": [
+                {"run_id": run, "tool_name": tool, "status": "completed"}
+                for run, tool in (
+                    ("root", "delegate_task"),
+                    ("child", "web_fetch__fetch"),
+                )
+            ],
+        },
+        "observability_metrics": [
+            {
+                "event_type": "model_call",
+                "data": {"native_run_id": run, "native_spend_receipt": True},
+            }
+            for run in ("root", "child")
+        ],
+    }
+    conversation = {
+        "user_id": "caller",
+        "channel": "default",
+        "session_id": "session",
+        "native_spend": {
+            "default|conversation|*|session": {
+                "spent": {"requests": 2, "tokens": 30, "unpriced_requests": 0}
+            },
+            "default|run|*|root": {"spent": {"requests": 1}},
+            "default|run|*|child": {"spent": {"requests": 1}},
+        },
+    }
+    observation = {
+        "fetch_audit": [case["expected"]["source_url"]],
+        "delegate_conversation": conversation,
+    }
+    assert check_case(case, context, observation)
+    assert check_case(case, context) is None
+    assert not check_case(case, context, {**observation, "fetch_audit": []})
+    assert not check_case(
+        case,
+        context,
+        {
+            **observation,
+            "delegate_conversation": {**conversation, "user_id": "other"},
+        },
+    )
+    context["usage"]["model_call_count"] = 1
+    assert not check_case(case, context, observation)
+
+
+def test_timeout_recovery_requires_unpriced_predecessor_and_exact_retry() -> None:
+    case = {
+        "id": "failure-recovery",
+        "expected": {"contains": ["CEDAR-47"], "fault_prompt": "Remember CEDAR-47"},
+    }
+    scope = {"session_id": "s", "conversation_id": "c", "user_id": "u"}
+    prior = {
+        **scope,
+        "utterance": "Remember CEDAR-47",
+        "closed": True,
+        "native_run": {"status": "failed", "run_id": "previous"},
+        "usage": {"unknown_cost_call_count": 1},
+    }
+    current = {
+        **scope,
+        "emitted": True,
+        "response": "CEDAR-47",
+        "native_run": {
+            "history_source": {
+                "frontier": "accepted_input",
+                "source_run_id": "previous",
+            }
+        },
+        "usage": {"model_call_count": 1},
+    }
+    evidence = {
+        "predecessor": prior,
+        "fault_trace": [{"outcome": "mock_http_408"}],
+        "retry_trace": [{"outcome": "forwarded"}],
+        "backend_restarted": True,
+    }
+    assert check_case(case, current) is None
+    assert check_case(case, current, evidence)
+    assert not check_case(case, current, {**evidence, "backend_restarted": False})
+    assert not check_case(case, current, {**evidence, "retry_trace": []})
+    prior["usage"]["unknown_cost_call_count"] = 0
+    assert not check_case(case, current, evidence)
