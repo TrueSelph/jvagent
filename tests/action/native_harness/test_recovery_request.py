@@ -75,3 +75,26 @@ async def test_recovery_cannot_cross_the_action_agent_scope(
     )
     with pytest.raises(ResourceNotFoundError):
         await endpoints._scope(action.id, interaction.id)
+
+
+@pytest.mark.asyncio
+async def test_operator_scope_cannot_move_during_admission(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from jvspatial.api.exceptions import ResourceNotFoundError
+
+    from jvagent.action.native_harness import endpoints
+    from jvagent.memory.conversation import Conversation
+
+    before = Conversation(user_id="owner", session_id="before")
+    after = Conversation(user_id="owner", session_id="after")
+    monkeypatch.setattr(
+        endpoints,
+        "_scope",
+        AsyncMock(side_effect=[(None, None, before), (None, None, after)]),
+    )
+    with pytest.raises(ResourceNotFoundError):
+        async with endpoints._operator_mutation_scope("action", "interaction"):
+            pytest.fail("Operator admitted a different conversation")

@@ -1,5 +1,7 @@
 """Native harness uses the standard authenticated interaction endpoint."""
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from decimal import Decimal
 from typing import Any, Literal
 
@@ -7,6 +9,7 @@ from fastapi import Request
 from jvspatial.api import endpoint
 from jvspatial.api.exceptions import (
     AuthenticationError,
+    ResourceConflictError,
     ResourceNotFoundError,
     ValidationError,
 )
@@ -29,8 +32,8 @@ class UsageReserveRequest(BaseModel):
 async def _scope(action_id: str, interaction_id: str) -> tuple[Any, Any, Any]:
     from jvagent.action.native_harness.native_harness_action import NativeHarnessAction
     from jvagent.core.execution_owner import (
+        native_harness_action,
         require_native_local_ownership,
-        uses_native_harness,
     )
     from jvagent.memory.conversation import Conversation
     from jvagent.memory.interaction import Interaction
@@ -53,12 +56,39 @@ async def _scope(action_id: str, interaction_id: str) -> tuple[Any, Any, Any]:
     if (
         agent is None
         or agent.id != action.agent_id
-        or not await uses_native_harness(agent)
         or conversation.user_id != interaction.user_id
         or conversation.session_id != interaction.session_id
     ):
         raise ResourceNotFoundError("Native recovery scope not found")
+    owner = await native_harness_action(agent)
+    if owner is None or owner.id != action.id:
+        raise ResourceNotFoundError("Native recovery scope not found")
     return action, interaction, conversation
+
+
+@asynccontextmanager
+async def _operator_mutation_scope(
+    action_id: str, interaction_id: str
+) -> AsyncIterator[tuple[Any, Any, Any]]:
+    """Authorize and reread the recovery target under native graph ownership."""
+    from jvagent.memory.distributed_conversation_lock import conversation_mutation_lock
+    from jvagent.memory.native_fence import NativeFenceUnavailable, native_turn_fence
+
+    _, _, conversation = await _scope(action_id, interaction_id)
+    conversation_id = conversation.id
+    try:
+        async with (
+            conversation_mutation_lock(conversation_id),
+            native_turn_fence(conversation_id),
+        ):
+            scope = await _scope(action_id, interaction_id)
+            if scope[2].id != conversation_id:
+                raise ResourceNotFoundError("Native recovery scope not found")
+            yield scope
+    except NativeFenceUnavailable:
+        raise ResourceConflictError(
+            "Native conversation ownership is unavailable"
+        ) from None
 
 
 @endpoint(
@@ -136,25 +166,19 @@ async def apply_usage_reserve(
     from pydantic_ai.models import infer_model
 
     from jvagent.harness.reconciliation import reserve_unknown_usage
-    from jvagent.memory.distributed_conversation_lock import conversation_mutation_lock
 
-    principal = getattr(request.state, "user", None)
-    actor = (
-        principal.get("id")
-        if isinstance(principal, dict)
-        else getattr(principal, "id", None)
-    )
-    if not actor:
-        raise AuthenticationError("An authenticated operator identity is required")
-    _, _, conversation = await _scope(action_id, interaction_id)
-    async with conversation_mutation_lock(conversation.id):
-        action, interaction, conversation = await _scope(action_id, interaction_id)
+    actor = _operator(request)
+    async with _operator_mutation_scope(action_id, interaction_id) as (
+        action,
+        interaction,
+        conversation,
+    ):
         try:
             receipt = await reserve_unknown_usage(
                 interaction,
                 conversation,
                 **reserve.model_dump(),
-                actor=str(actor),
+                actor=actor,
                 model=infer_model(action.model),
                 run_limit=action.max_run_cost_usd,
                 conversation_limit=action.max_conversation_cost_usd,
@@ -252,12 +276,13 @@ async def apply_historical_import(
 
     from jvagent.harness.history_effects import scoped_lead_capture_history
     from jvagent.harness.history_import import apply_history_import
-    from jvagent.memory.distributed_conversation_lock import conversation_mutation_lock
 
     actor = _operator(request)
-    _, _, conversation = await _scope(action_id, interaction_id)
-    async with conversation_mutation_lock(conversation.id):
-        action, _, conversation = await _scope(action_id, interaction_id)
+    async with _operator_mutation_scope(action_id, interaction_id) as (
+        action,
+        _,
+        conversation,
+    ):
         try:
             async with scoped_lead_capture_history(
                 action, conversation, enabled=approval.reconcile_lead_capture
@@ -304,12 +329,13 @@ async def rollback_historical_import(
             "A valid historical rollback digest is required"
         ) from None
     from jvagent.harness.history_import import rollback_history_import
-    from jvagent.memory.distributed_conversation_lock import conversation_mutation_lock
 
     actor = _operator(request)
-    _, _, conversation = await _scope(action_id, interaction_id)
-    async with conversation_mutation_lock(conversation.id):
-        _, _, conversation = await _scope(action_id, interaction_id)
+    async with _operator_mutation_scope(action_id, interaction_id) as (
+        _,
+        _,
+        conversation,
+    ):
         try:
             return await rollback_history_import(
                 conversation, source_digest=approval.digest, actor=actor
@@ -372,12 +398,13 @@ async def apply_effect_approval(
     except PydanticValidationError:
         raise ValidationError("A complete effect approval is required") from None
     from jvagent.harness.effect_recovery import approve_effect_recovery
-    from jvagent.memory.distributed_conversation_lock import conversation_mutation_lock
 
     actor = _operator(request)
-    _, _, conversation = await _scope(action_id, interaction_id)
-    async with conversation_mutation_lock(conversation.id):
-        _, interaction, conversation = await _scope(action_id, interaction_id)
+    async with _operator_mutation_scope(action_id, interaction_id) as (
+        _,
+        interaction,
+        conversation,
+    ):
         try:
             receipt = await approve_effect_recovery(
                 interaction, conversation, actor=actor, **approval.model_dump()

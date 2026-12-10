@@ -1505,7 +1505,7 @@
         "name": "jvagent/native_harness",
         "archetype": "NativeHarnessAction",
         "tracked_directory_files": 4,
-        "tracked_directory_digest": "sha256:95124d5e20f26355a33ad7efad6f4ca88f2df0e29e4d9fb788aad29c5c2e2699"
+        "tracked_directory_digest": "sha256:c9188a96635157466c1d41bbce6006ec65dc861a9e616bb18c842708c9cd3770"
       },
       {
         "path": "jvagent/action/orchestrator/info.yaml",

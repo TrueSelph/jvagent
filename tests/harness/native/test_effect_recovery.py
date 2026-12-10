@@ -117,6 +117,7 @@ async def interrupted(
         conversation=conversation,
         interaction=interaction,
         action=action,
+        host=host,
         skill=skill,
         bodies=bodies,
         path=path,

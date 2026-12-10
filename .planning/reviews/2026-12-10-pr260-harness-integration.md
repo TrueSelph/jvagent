@@ -26,7 +26,7 @@ Keep #260 in draft until the remaining migration and release gates below pass.
 | W0 dependencies and inventory | The native build pins Pydantic AI 2.66.0, Harness 0.66.0, FastMCP client 4.1.6 and jvspatial 0.2.4 (`pyproject.toml:32`, `:47`, `:53`). A fresh Python 3.11 environment passed dependency checking. The [asset inventory](../runbooks/harness-asset-coverage.md) tracks source coverage. Requalify affected deployment profiles when versions change. |
 | W1 native execution | The public SDK Agent owns execution (`jvagent/harness/native.py:598`). A live GPT-4.1 turn below used a single request for literal publication. Test configured egress separately for each external channel before cutover. |
 | W2 modular Actions and skills | Composed Action contributions and credentialed read-only MCP now have regression coverage. The signed-in browser test exercised the skill and named caller policy together. Qualify each additional extension class against its declared capabilities before enabling it. See the [skill contract](../runbooks/native-skill-catalog.md). |
-| W3 effects and recovery | The deadline tests exercise uncertainty after a write starts. Local card deduplication has concurrency coverage. Opt-in PostgreSQL saves check the generation for foreground turns and native task dispatch. Distributed ownership remains refused (`jvagent/core/execution_owner.py:142`). Qualify operator mutations, task maintenance, external effects and durable channel delivery across workers before widening that guard. See [foreground graph fencing](#postgresql-foreground-graph-fencing). |
+| W3 effects and recovery | The deadline tests exercise uncertainty after a write starts. Local card deduplication has concurrency coverage. Opt-in PostgreSQL saves check the generation for foreground turns, native task dispatch and native recovery and migration approvals. Distributed ownership remains refused (`jvagent/core/execution_owner.py:142`). Qualify task maintenance, general graph mutations, external effects and durable channel delivery across workers before widening that guard. See [foreground graph fencing](#postgresql-foreground-graph-fencing). |
 | W4 compatibility | Both credential types completed SDK requests over loopback. A live model exercised the service-key read through jvchat. The [Integral issuer rehearsal](#integral-core-issuer-and-native-caller-qualification) covers account binding, real token rotation and a named read. Production tenant authorization, real downstream channels and remaining visitor-bound profiles require deployment evidence. For each, run an allowed operation, a denied one and a recovery case with delivery and usage readback. See the [qualification matrix](../plans/2026-11-04-harness-qualification-matrix.md). |
 | W5 migration and legacy deletion | The [reference cutover rehearsal](../plans/2026-12-10-reference-harness-cutover.md) closed the Orchestrator script and model-service declaration blockers and verified retained text and snapshot rollback. The [LeadGen reference rehearsal](#full-stock-leadgen-configuration) verified local cutover and same-wheel rollback after a committed write. The [cross-version rehearsal](#cross-version-leadgen-rollback) verified a later write in the bundled local storage profile. Broader rollback, historical usage and approval reconciliation, and legacy removal remain open. See the [migration runbook](../runbooks/native-harness-migration.md) and [PageIndex service boundary](../plans/2026-11-07-native-model-service-boundary.md). |
 | W6 release comparison | Run the predeclared 20 scenarios three times per implementation and record quality, latency and token usage. Thresholds include at least 95% scenario success, p95 latency within 1.2× baseline and median tokens within 1.1× baseline. The [120 measured browser turns](../plans/2026-12-10-workload-browser-sample.md) cover all twenty scenarios. Unassisted timeout recovery and independent review remain open. See the [acceptance thresholds](../plans/2026-11-04-harness-rebuild-progress.md#compatibility-inventory-and-pre-measurement-acceptance). |
@@ -357,9 +357,9 @@ process recovered generation two and observed the unresolved SDK tool intent.
 Normal history recovery required reconciliation. See
 `tests/harness/native/test_postgres_store.py:559` and `:698`.
 
-This option retains the existing single-worker startup rule. Background and
-operator mutations, task maintenance, graph edges and external effects and delivery still need
-their own cross-worker qualification. See
+This option retains the existing single-worker startup rule. Background
+Actions, task maintenance, general graph mutations, external effects and
+delivery still need cross-worker qualification. See
 [the native migration runbook](../runbooks/native-harness-migration.md#postgresql-foreground-graph-fencing).
 
 ### Scheduled dispatch
@@ -373,3 +373,21 @@ invocation. The controls kept the original outcomes with fencing disabled.
 See `jvagent/action/task_monitor/task_monitor.py:528`,
 `jvagent/memory/task_store.py:1103` and
 `tests/harness/native/test_postgres_store.py:357`.
+
+### Operator recovery and migration
+
+Usage reserve, effect approval, history import and history rollback now share
+the conversation ownership check. The administrator route resolves the active
+Native Harness Action and reloads the target under the claim before applying
+the existing digest and reconciliation rules. See
+`jvagent/action/native_harness/endpoints.py:31` and `:70`.
+
+A disposable PostgreSQL app returned HTTP 401 for anonymous history inspection
+and HTTP 409 for approval while a second process held the conversation claim.
+After release, authenticated approval and retry returned one receipt. Rollback
+cleared the imported spend, retained its audit record and preserved the source
+interaction. The database released generation four at the end. PostgreSQL
+regressions also verified that a detached Action could not authorize recovery,
+an identical usage reserve debited each SDK budget once, and effect approval
+retained the original SDK steps and caller file without another write. See
+`tests/harness/native/test_postgres_store.py:780`.

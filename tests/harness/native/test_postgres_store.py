@@ -752,3 +752,183 @@ async def test_native_graph_fence_reclaims_dead_worker_without_replaying_effect(
                 session_id=conversation.session_id,
                 conversation=conversation,
             )
+
+
+async def _operator_recovery_action(conversation: Conversation) -> str:
+    from jvagent.action.actions import Actions
+    from jvagent.action.native_harness import NativeHarnessAction
+    from jvagent.core.agent import Agent as JVAgent
+    from jvagent.memory.manager import Memory
+    from jvagent.memory.user import User
+
+    agent = await JVAgent.create(
+        namespace="test",
+        name="recovery",
+        alias="Recovery",
+        description="Recovery owner",
+    )
+    actions = await Actions.create()
+    memory = await Memory.create(agent_id=agent.id)
+    user = await User.create(memory_id=memory.id, user_id=conversation.user_id)
+    action = await NativeHarnessAction.create(agent_id=agent.id, model="test")
+    await agent.connect(actions)
+    await actions.connect(action)
+    await agent.connect(memory)
+    await memory.connect(user)
+    await user.connect(conversation)
+    return action.id
+
+
+@pytest.mark.asyncio
+async def test_operator_history_apply_and_rollback_share_the_graph_fence(
+    postgres_scope: PostgresScope, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fastapi import Request
+    from jvspatial.api.exceptions import ResourceConflictError, ResourceNotFoundError
+
+    from jvagent.action.native_harness import NativeHarnessAction, endpoints
+    from jvagent.memory.native_fence import native_turn_fence
+    from tests.harness.native.test_history_import import legacy
+
+    monkeypatch.setenv("JVAGENT_NATIVE_PG_FENCING", "true")
+    conversation, interaction = await legacy()
+    action_id = await _operator_recovery_action(conversation)
+    original_turn = await postgres_scope.database.get("node", interaction.id)
+    request = Request({"type": "http"})
+    request.state.user = {"id": "operator"}
+    inspected = await endpoints.inspect_historical_import(action_id, interaction.id)
+    assert (
+        await postgres_scope.database.get("native_turn_fences", conversation.id) is None
+    )
+    payload = {
+        "digest": inspected["digest"],
+        "usd": "0.25",
+        "tokens": 30,
+        "requests": 1,
+        "evidence": "Retained transcript",
+        "reason": "Historical import rehearsal",
+    }
+
+    owner = await NativeHarnessAction.get(action_id)
+    detached = await NativeHarnessAction.create(agent_id=owner.agent_id, model="test")
+    with pytest.raises(ResourceNotFoundError):
+        await endpoints.apply_historical_import(
+            request, detached.id, interaction.id, payload
+        )
+
+    original_conversation = await postgres_scope.database.get("node", conversation.id)
+    async with native_turn_fence(conversation.id):
+        # Enter without inherited ownership, as a separate request would.
+        contender = asyncio.create_task(
+            endpoints.apply_historical_import(
+                request, action_id, interaction.id, payload
+            ),
+            context=Context(),
+        )
+        with pytest.raises(ResourceConflictError, match="ownership is unavailable"):
+            await contender
+        assert (
+            await postgres_scope.database.get("node", conversation.id)
+            == original_conversation
+        )
+
+    applied = await endpoints.apply_historical_import(
+        request, action_id, interaction.id, payload
+    )
+    assert applied["status"] == "applied" and applied["actor"] == "operator"
+    assert applied == await endpoints.apply_historical_import(
+        request, action_id, interaction.id, payload
+    )
+    receipt = await endpoints.rollback_historical_import(
+        request, action_id, interaction.id, {"digest": inspected["digest"]}
+    )
+    assert (
+        receipt["status"] == "rolled_back" and receipt["rollback_actor"] == "operator"
+    )
+    assert await postgres_scope.database.get("node", interaction.id) == original_turn
+    durable = await postgres_scope.database.get("node", conversation.id)
+    assert durable["context"]["native_spend"] == {}
+    assert durable["context"]["native_history_import"]["status"] == "rolled_back"
+    fence = await postgres_scope.database.get("native_turn_fences", conversation.id)
+    assert fence["generation"] == 4 and fence["owner"] is None
+
+
+@pytest.mark.asyncio
+async def test_operator_reserve_is_durable_and_idempotent_under_graph_fence(
+    postgres_scope: PostgresScope, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from fastapi import Request
+
+    from jvagent.action.native_harness import endpoints
+    from jvagent.harness.reconciliation import recovery_digest
+    from tests.harness.native.test_reconciliation import pending
+
+    monkeypatch.setenv("JVAGENT_NATIVE_PG_FENCING", "true")
+    interaction, conversation = await pending(tmp_path)
+    action_id = await _operator_recovery_action(conversation)
+    request = Request({"type": "http"})
+    request.state.user = {"id": "operator"}
+    payload = {
+        "digest": recovery_digest(interaction),
+        "usd": "0.5",
+        "evidence": "Retained failed request",
+        "reason": "Provider usage remains unknown",
+    }
+    result = await endpoints.apply_usage_reserve(
+        request, action_id, interaction.id, payload
+    )
+    assert result["receipt"]["status"] == "applied"
+    assert result["receipt"]["actor"] == "operator"
+    assert result["usage"]["unknown_cost_call_count"] == 1
+    repeat = await endpoints.apply_usage_reserve(
+        request, action_id, interaction.id, payload
+    )
+    assert repeat["receipt"] == result["receipt"]
+    assert repeat["usage"]["unknown_cost_call_count"] == 1
+    stored_turn = await postgres_scope.database.get("node", interaction.id)
+    assert stored_turn["context"]["native_steps"] == interaction.native_steps
+    stored_conversation = await postgres_scope.database.get("node", conversation.id)
+    counters = stored_conversation["context"]["native_spend"]
+    assert len(counters) == 2
+    assert all(Decimal(v["spent"]["usd"]) == Decimal(".5") for v in counters.values())
+    assert all(len(v["tokens"]) == 1 for v in counters.values())
+    fence = await postgres_scope.database.get("native_turn_fences", conversation.id)
+    assert fence["generation"] == 2 and fence["owner"] is None
+
+
+@pytest.mark.asyncio
+async def test_operator_effect_approval_fences_receipt_without_replay(
+    postgres_scope: PostgresScope, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from fastapi import Request
+
+    from jvagent.action.native_harness import NativeHarnessAction, endpoints
+    from tests.harness.native.test_effect_recovery import interrupted
+
+    monkeypatch.setenv("JVAGENT_NATIVE_PG_FENCING", "true")
+    fixture = await interrupted(tmp_path, monkeypatch)
+    action = await NativeHarnessAction.create(agent_id=fixture.host.id, model="test")
+    fixture.host.get_actions.return_value = [action, fixture.action]
+    request = Request({"type": "http"})
+    request.state.user = {"id": "operator"}
+    facts = await endpoints.inspect_native_effect(action.id, fixture.interaction.id)
+    payload = {
+        "digest": facts["digest"],
+        "evidence": "Verified caller file",
+        "reason": "Approve continuation without replay",
+    }
+    response = await endpoints.apply_effect_approval(
+        request, action.id, fixture.interaction.id, payload
+    )
+    assert response["receipt"]["status"] == "approved"
+    assert response["receipt"]["actor"] == "operator"
+    assert response == await endpoints.apply_effect_approval(
+        request, action.id, fixture.interaction.id, payload
+    )
+    persisted = await postgres_scope.database.get("node", fixture.interaction.id)
+    assert persisted["context"]["native_steps"] == fixture.interaction.native_steps
+    assert fixture.bodies == [1] and fixture.path.read_text() == "VERIFIED"
+    fence = await postgres_scope.database.get(
+        "native_turn_fences", fixture.conversation.id
+    )
+    assert fence["generation"] == 2 and fence["owner"] is None
