@@ -261,6 +261,8 @@ verify between them.
    `model_fallbacks` (same adapter, different id), `circuit_breaker_failures`,
    `max_turn_cost_usd` (ADR-0046). All default off except the breaker.
 
+For the reference Suggestions Action, a named `model_action_type` must resolve to that enabled service on the agent. If the service is absent, the optional suggestion request is skipped. Leaving the setting empty allows provider discovery. Legacy Reply actions still discover an enabled provider when their preferred provider is absent. See `jvagent/action/suggestions/suggestions_interact_action.py:182` and `jvagent/action/base.py:955`.
+
 **Sync the graph after each edit — in source mode.** Every `attribute` is
 persisted on the action node at bootstrap, so editing `agent.yaml` changes
 nothing on a running deployment until you sync. Merge mode (`--update`) adds

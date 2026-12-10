@@ -1579,7 +1579,7 @@
         "name": "jvagent/suggestions",
         "archetype": "SuggestionsInteractAction",
         "tracked_directory_files": 2,
-        "tracked_directory_digest": "sha256:e13cfa3da8f2736189be65dc195e072f08f8f1d8597179b22d23feaff45192da"
+        "tracked_directory_digest": "sha256:77741b586942079162510197d8e7a0472c888e32f995a5755ba969a08c4ad497"
       },
       {
         "path": "jvagent/action/task_creation_interact_action/info.yaml",

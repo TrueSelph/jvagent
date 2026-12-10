@@ -23,7 +23,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from typing import Any, List, Union
+from typing import Any, ClassVar, List, Union
 
 from jvspatial.core.annotations import attribute
 
@@ -178,6 +178,8 @@ def parse_suggestions(text: str, count: int, max_words: int) -> List[str]:
 
 class SuggestionsInteractAction(InteractAction):
     """Emit LLM-generated quick-reply chips (metadata.suggestions)."""
+
+    allow_model_service_fallback: ClassVar[bool] = False
 
     description: str = attribute(
         default="Generates dynamic quick-reply chips for the messenger via an LLM.",
