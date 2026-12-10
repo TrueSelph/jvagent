@@ -95,6 +95,15 @@ async def native_harness_action(agent: Any) -> Any:
         for action in actions
     ):
         raise RuntimeError("Configure only one harness execution Action")
+    from jvagent.action.suggestions import SuggestionsInteractAction
+    from jvagent.action.task_creation_interact_action import TaskCreationInteractAction
+
+    for action in actions:
+        if isinstance(action, (SuggestionsInteractAction, TaskCreationInteractAction)):
+            raise RuntimeError(
+                f"{type(action).__name__} requires a legacy model service and "
+                "cannot run alongside the native harness"
+            )
     return native[0]
 
 

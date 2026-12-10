@@ -19,6 +19,19 @@ describe("interaction request safety", () => {
     apiClient.updateBaseUrl("http://127.0.0.1:8130");
   });
 
+  it('starts Integral OAuth with the authenticated endpoint’s JSON body', async () => {
+    const url = 'https://issuer.example/authorize'
+    const post = vi.spyOn(apiClient.client, 'post').mockResolvedValue({ data: { auth_url: url } })
+    try {
+      await expect(apiClient.startIntegralConnection('agent', 'work', 'integral')).resolves.toBe(url)
+      expect(post).toHaveBeenCalledWith('/api/mcp/integral_core/auth/start', {
+        agent_id: 'agent', account: 'work', service: 'integral',
+      })
+    } finally {
+      post.mockRestore()
+    }
+  })
+
   it('reads session replies without invoking interact and rejects foreign-session frames', async () => {
     fetchMock.mockResolvedValue(new Response('data: {"id":"foreign","session_id":"other","message_type":"adhoc"}\n\ndata: {"id":"own","session_id":"session","message_type":"adhoc","content":"Ready"}\n\n', { headers: { 'Content-Type': 'text/event-stream' } }))
     const receive = vi.fn()

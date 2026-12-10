@@ -17,6 +17,12 @@ class MCPOAuthToken(Node):
     pull them and write them to the local filesystem before booting the MCP server.
     """
 
+    owner_agent_id: str = attribute(
+        default="",
+        indexed=True,
+        description="Owning agent for an Integral OAuth grant.",
+    )
+
     server_name: str = attribute(
         indexed=True,
         default="",

@@ -356,7 +356,7 @@ async def register_client(
         )
     if resp.status_code not in (200, 201):
         raise IntegralOAuthServiceError(
-            f"Dynamic client registration failed ({resp.status_code}): {resp.text}"
+            f"Dynamic client registration failed (HTTP {resp.status_code})"
         )
     data = resp.json()
     client_id = str((data or {}).get("client_id") or "").strip()
@@ -522,7 +522,7 @@ async def exchange_authorization_code(
         )
     if resp.status_code != 200:
         raise IntegralOAuthServiceError(
-            f"Integral token exchange failed ({resp.status_code}): {resp.text}"
+            f"Integral token exchange failed (HTTP {resp.status_code})"
         )
     tokens = resp.json()
     if not isinstance(tokens, dict) or not tokens.get("access_token"):
@@ -559,7 +559,7 @@ async def refresh_access_token(
         )
     if resp.status_code != 200:
         raise IntegralOAuthServiceError(
-            f"Integral token refresh failed ({resp.status_code}): {resp.text}"
+            f"Integral token refresh failed (HTTP {resp.status_code})"
         )
     tokens = resp.json()
     if not isinstance(tokens, dict) or not tokens.get("access_token"):

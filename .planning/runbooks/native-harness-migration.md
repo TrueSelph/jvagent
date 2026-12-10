@@ -297,3 +297,9 @@ no other consumer needs them. Existing permissive declarations remain permissive
 this does not qualify every Python annotation or Action-specific constraint.
 Sources: `jvagent/harness/native.py:169`, `jvagent/harness/tool_schema.py:14`,
 `jvagent/tooling/signature_schema.py:143`.
+
+## Integral account reconnection
+
+For an existing Integral Core connection, open the migrated agent in jvchat, choose **Composer tools → MCPs**, and connect the account. Sign in to the intended Core tenant and approve the declared scopes. Complete this step for each agent that needs the account. An older credential without an owning agent stays in the graph until the operator retires it. The native client requires the agent-bound grant. See `jvagent/action/mcp/integral_oauth_auth.py:53` and `jvagent/action/mcp_oauth/mcp_oauth_action.py:634`.
+
+Verify one named read and its persisted effect, then verify an explicitly denied caller. The [issuer rehearsal](../reviews/2026-12-10-pr260-harness-integration.md#integral-core-issuer-and-native-caller-qualification) includes token rotation, browser responses and a recorded quality failure.

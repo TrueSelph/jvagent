@@ -105,7 +105,11 @@ def _coalesce_sandbox_root(action_root: Optional[str], env_key: str) -> str:
 
 
 def _http_auth_factory(
-    raw: Dict[str, Any], connect_timeout: float, call_timeout: float
+    raw: Dict[str, Any],
+    connect_timeout: float,
+    call_timeout: float,
+    *,
+    owner_agent_id: str,
 ) -> Optional[Callable[[], Any]]:
     """Construct an independent credentialed client for each transport session."""
     from functools import partial
@@ -149,7 +153,11 @@ def _http_auth_factory(
 
         from .integral_oauth_auth import build_integral_oauth_client
 
-        common.update(server_name=raw["name"], scope=resolve_scopes_from_auth(auth))
+        common.update(
+            server_name=raw["name"],
+            scope=resolve_scopes_from_auth(auth),
+            owner_agent_id=owner_agent_id,
+        )
         options = (
             "account",
             "account_env",
@@ -517,7 +525,9 @@ class MCPAction(Action):
                 )
                 args = a
             else:
-                factory = _http_auth_factory(raw, connect_timeout, call_timeout)
+                factory = _http_auth_factory(
+                    raw, connect_timeout, call_timeout, owner_agent_id=self.agent_id
+                )
                 try:
                     http_client = factory() if factory else None
                 except ValueError as exc:
@@ -1068,7 +1078,10 @@ class MCPAction(Action):
                         "Native credentialed MCP server has unreviewed configuration"
                     )
                 factory = _http_auth_factory(
-                    raw, entry.connect_timeout, entry.call_timeout
+                    raw,
+                    entry.connect_timeout,
+                    entry.call_timeout,
+                    owner_agent_id=self.agent_id,
                 )
                 if factory is None or not entry.base_url:
                     raise ValueError("Native credentialed MCP requires a bound client")

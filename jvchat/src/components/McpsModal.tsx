@@ -128,7 +128,7 @@ export function McpsModal({
       await Promise.all(
         servers.map(async (server) => {
           try {
-            const st = await apiClient.getMcpAuthStatus(server);
+            const st = await apiClient.getMcpAuthStatus(server, agentId);
             next[server] = st?.bindings ?? {};
           } catch {
             next[server] = {};
@@ -139,7 +139,7 @@ export function McpsModal({
     } finally {
       setStatusLoading(false);
     }
-  }, []);
+  }, [agentId]);
 
   const fetchSetup = useCallback(async () => {
     setLoading(true);

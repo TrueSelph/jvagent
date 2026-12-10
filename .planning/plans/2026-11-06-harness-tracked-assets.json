@@ -1327,7 +1327,7 @@
         "name": "jvagent/mcp",
         "archetype": "MCPAction",
         "tracked_directory_files": 11,
-        "tracked_directory_digest": "sha256:15f7e241efcbcd5d47515370fec4e02aa0586a8f90e22650e89edec150cceaef"
+        "tracked_directory_digest": "sha256:fad12534d8b56166998173c31da61c296d8a32b57acaeee30ec279322aacd557"
       },
       {
         "path": "jvagent/action/mcp_oauth/info.yaml",
@@ -1336,7 +1336,7 @@
         "name": "jvagent/mcp_oauth",
         "archetype": "MCPOAuthAction",
         "tracked_directory_files": 9,
-        "tracked_directory_digest": "sha256:c1f15ed93402066d52ff0e35e360858416c98e6ea3718ceaf29ac0d5e397e139"
+        "tracked_directory_digest": "sha256:086d0975243d0e68a7dddc49bb866c5d796da812057ac4304bcee28237c41d34"
       },
       {
         "path": "jvagent/action/microsoft/microsoft_excel_action/info.yaml",

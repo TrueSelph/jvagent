@@ -406,11 +406,13 @@ async def test_stored_token_from_other_core_is_refused_without_changing_storage(
     }
     node = _TokenNode(json.dumps(payload))
 
-    async def _load(server_name, account_name):
+    async def _load(server_name: str, account_name: str, owner_agent_id: str):
+        assert owner_agent_id == "agent-a"
         return node, payload
 
     monkeypatch.setattr(ioa, "_load_token_node", _load)
     auth = ioa.IntegralOAuthAuth(
+        owner_agent_id="agent-a",
         server_name=ip.INTEGRAL_SERVER,
         account_name=ip.DEFAULT_ACCOUNT,
         mcp_url="http://127.0.0.1:9007/api/mcp/",
@@ -431,11 +433,13 @@ async def test_stored_token_from_current_core_is_used(monkeypatch):
     }
     node = _TokenNode(json.dumps(payload))
 
-    async def _load(server_name, account_name):
+    async def _load(server_name: str, account_name: str, owner_agent_id: str):
+        assert owner_agent_id == "agent-a"
         return node, payload
 
     monkeypatch.setattr(ioa, "_load_token_node", _load)
     auth = ioa.IntegralOAuthAuth(
+        owner_agent_id="agent-a",
         server_name=ip.INTEGRAL_SERVER,
         account_name=ip.DEFAULT_ACCOUNT,
         mcp_url="http://127.0.0.1:9007/api/mcp/",
@@ -536,3 +540,18 @@ async def test_integral_callback_resolves_the_initiating_action(
         action, "code", record, "integral", service="integral"
     )
     clear.assert_awaited_once_with(ip.INTEGRAL_SERVER, action.agent_id)
+
+
+@pytest.mark.asyncio
+async def test_refresh_error_does_not_publish_issuer_response(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install_fake(
+        monkeypatch,
+        post={
+            TOKEN_URL: _Resp(400, {"error_description": "private issuer diagnostic"})
+        },
+    )
+    with pytest.raises(ip.IntegralOAuthServiceError, match="HTTP 400") as failure:
+        await ip.refresh_access_token(AS_META, client_id="cid", refresh_token="rt")
+    assert "private issuer diagnostic" not in str(failure.value)

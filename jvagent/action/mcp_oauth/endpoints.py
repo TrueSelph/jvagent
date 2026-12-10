@@ -407,7 +407,7 @@ def _oauth_error_html(message: str, status_code: int = 400) -> HTMLResponse:
     tags=["MCP OAuth"],
     summary="MCP OAuth connection status for a server",
 )
-async def get_mcp_auth_status(server_name: str) -> Dict[str, Any]:
+async def get_mcp_auth_status(server_name: str, agent_id: str = "") -> Dict[str, Any]:
     """Return per-service connected emails for an MCP OAuth server."""
     supported = server_name in (
         GOOGLE_WORKSPACE_SERVER,
@@ -415,8 +415,8 @@ async def get_mcp_auth_status(server_name: str) -> Dict[str, Any]:
         INTEGRAL_SERVER,
     )
     bindings: Dict[str, Dict[str, str]] = {}
-    if supported:
-        action = await _get_mcp_oauth_action()
+    if supported and (server_name != INTEGRAL_SERVER or agent_id):
+        action = await _get_mcp_oauth_action(agent_id)
         if action:
             bindings = await action.oauth_bindings_for_server(server_name)
     return {

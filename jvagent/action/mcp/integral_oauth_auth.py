@@ -32,7 +32,7 @@ from jvagent.action.mcp_oauth.integral_provider import (
     INTEGRAL_SERVER,
     INTEGRAL_SERVICE,
     discover_authorization_server,
-    load_registered_client,
+    join_scopes,
     normalize_token_payload,
     payload_is_expired,
     refresh_access_token,
@@ -51,7 +51,7 @@ class IntegralOAuthNotConnectedError(RuntimeError):
 
 
 async def _load_token_node(
-    server_name: str, account_name: str
+    server_name: str, account_name: str, owner_agent_id: str
 ) -> Tuple[Any, Optional[Dict[str, Any]]]:
     """Return ``(node, payload)`` for the stored token, or ``(None, None)``.
 
@@ -65,13 +65,23 @@ async def _load_token_node(
 
     from jvagent.action.mcp_oauth.mcp_oauth_node import MCPOAuthToken
 
+    if not owner_agent_id:
+        raise IntegralOAuthNotConnectedError("Integral OAuth requires an owning agent")
     manager = get_database_manager()
     db = manager.get_database()
     ctx = GraphContext(db)
     nodes = await ctx.find_nodes(
         MCPOAuthToken,
-        {"context.server_name": server_name, "context.account_name": account_name},
+        {
+            "context.server_name": server_name,
+            "context.account_name": account_name,
+            "context.owner_agent_id": owner_agent_id,
+        },
     )
+    if len(nodes) > 1:
+        raise IntegralOAuthNotConnectedError(
+            "Multiple Integral OAuth credentials match this agent and account"
+        )
     if not nodes:
         return None, None
     node = nodes[0]
@@ -124,6 +134,7 @@ class IntegralOAuthAuth(httpx.Auth):
     def __init__(
         self,
         *,
+        owner_agent_id: str = "",
         server_name: str = INTEGRAL_SERVER,
         account_name: str = DEFAULT_ACCOUNT,
         scope_id: str = "",
@@ -131,6 +142,7 @@ class IntegralOAuthAuth(httpx.Auth):
         issuer: str = "",
         mcp_url: str = "",
     ) -> None:
+        self._owner_agent_id = owner_agent_id
         self._server_name = server_name
         self._account_name = account_name or DEFAULT_ACCOUNT
         self._scope_id = (scope_id or "").strip()
@@ -156,10 +168,10 @@ class IntegralOAuthAuth(httpx.Auth):
         from jvagent.core.async_locks import get_loop_lock
 
         async with get_loop_lock(
-            f"integral-oauth:{self._server_name}:{self._account_name}"
+            f"integral-oauth:{self._owner_agent_id}:{self._server_name}:{self._account_name}"
         ):
             node, payload = await _load_token_node(
-                self._server_name, self._account_name
+                self._server_name, self._account_name, self._owner_agent_id
             )
             if payload and not self._token_origin_matches(payload):
                 raise IntegralOAuthNotConnectedError(
@@ -187,8 +199,9 @@ class IntegralOAuthAuth(httpx.Auth):
                 "agent's MCPs panel."
             )
         if not client_id:
-            client = await load_registered_client(self._server_name)
-            client_id = client.client_id if client else ""
+            raise IntegralOAuthNotConnectedError(
+                "Integral OAuth registration is missing; reconnect the account."
+            )
 
         meta = await discover_authorization_server(
             mcp_url=self._mcp_url, issuer=self._issuer
@@ -199,7 +212,18 @@ class IntegralOAuthAuth(httpx.Auth):
             raise IntegralOAuthNotConnectedError(
                 "Integral token endpoint origin changed; reconnect the account."
             )
-        scope = self._scope or resolve_scope()
+        requested = self._scope or resolve_scope()
+        recorded = join_scopes(payload.get("scopes"))
+        scope = requested
+        if "scopes" in payload:
+            desired, previous = set(requested.split()), set(recorded.split())
+            if not desired.issubset(previous):
+                raise IntegralOAuthNotConnectedError(
+                    "Integral OAuth scope changed; reconnect to grant additional scopes."
+                )
+            # RFC 6749 section 6 retains the original grant when scope is omitted.
+            if desired == previous:
+                scope = ""
         tokens = await refresh_access_token(
             meta,
             client_id=client_id,
@@ -211,7 +235,7 @@ class IntegralOAuthAuth(httpx.Auth):
             client_id=client_id,
             token_uri=str(meta.get("token_endpoint") or payload.get("token_uri") or ""),
             account_name=self._account_name,
-            scope=scope,
+            scope=scope or recorded,
             previous=payload,
         )
         # Preserve display metadata from the original payload.
@@ -258,6 +282,7 @@ def _resolve(value: str, env_name: str) -> str:
 
 def build_integral_oauth_client(
     *,
+    owner_agent_id: str = "",
     server_name: str = INTEGRAL_SERVER,
     account: str = "",
     account_env: str = "INTEGRAL_MCP_ACCOUNT",
@@ -279,6 +304,7 @@ def build_integral_oauth_client(
         connect=connect_timeout, read=read_timeout, write=read_timeout, pool=None
     )
     auth = IntegralOAuthAuth(
+        owner_agent_id=owner_agent_id,
         server_name=server_name,
         account_name=resolved_account,
         scope_id=resolved_scope,

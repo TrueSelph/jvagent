@@ -1097,8 +1097,8 @@ class ApiClient {
   }
 
   async startIntegralConnection(agentId: string, account: string, service: string): Promise<string> {
-    const response = await this.client.post('/api/mcp/integral_core/auth/start', null, {
-      params: { agent_id: agentId, account, service },
+    const response = await this.client.post('/api/mcp/integral_core/auth/start', {
+      agent_id: agentId, account, service,
     })
     const url = (response.data?.data ?? response.data)?.auth_url
     if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) {
@@ -1107,7 +1107,7 @@ class ApiClient {
     return url
   }
 
-  async getMcpAuthStatus(serverName: string): Promise<{
+  async getMcpAuthStatus(serverName: string, agentId?: string): Promise<{
     oauth_supported?: boolean
     server_name?: string
     redirect_uri?: string | null
@@ -1124,7 +1124,7 @@ class ApiClient {
     const server = encodeURIComponent(serverName)
     const response = await this._withFallback(async (baseURL) => {
       try {
-        return await this.client.get(`/api/mcp/${server}/auth/status`, { baseURL })
+        return await this.client.get(`/api/mcp/${server}/auth/status`, { baseURL, params: { agent_id: agentId } })
       } catch (err: any) {
         if (err.response?.status === 404) {
           return await this.client.get(`/mcp/${server}/auth/status`, { baseURL })

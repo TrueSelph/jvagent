@@ -36,6 +36,20 @@ async def test_graph_owner_selection_rejects_mixed_and_failed_lookups() -> None:
 
 
 @pytest.mark.asyncio
+async def test_native_owner_refuses_unqualified_post_turn_model_callers() -> None:
+    from jvagent.action.suggestions import SuggestionsInteractAction
+    from jvagent.action.task_creation_interact_action import TaskCreationInteractAction
+
+    for action in (SuggestionsInteractAction(), TaskCreationInteractAction()):
+        host = SimpleNamespace(get_actions=AsyncMock(return_value=[action]))
+        assert not await uses_native_harness(host)
+        host.get_actions.return_value = [action, NativeHarnessAction()]
+        with pytest.raises(RuntimeError, match=type(action).__name__):
+            await uses_native_harness(host)
+        host.get_actions.assert_awaited_with(enabled_only=True)
+
+
+@pytest.mark.asyncio
 async def test_action_graph_failure_cannot_look_like_a_legacy_configuration(
     monkeypatch: Any,
 ) -> None:

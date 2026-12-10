@@ -142,6 +142,61 @@ async def test_integral_refresh_falls_back_to_env_scope(monkeypatch):
     assert captured["scope"] == "integral:read"
 
 
+@pytest.mark.parametrize(
+    ("configured", "recorded", "requested", "retained"),
+    [
+        ("integral:read", ["integral:read"], "", ["integral:read"]),
+        ("", ["integral:read"], "", ["integral:read"]),
+        (
+            "integral:read",
+            ["integral:read", "integral:execute"],
+            "integral:read",
+            ["integral:read"],
+        ),
+        ("integral:execute", ["integral:read"], None, None),
+        ("integral:read", [], None, None),
+    ],
+)
+async def test_refresh_retains_or_narrows_an_existing_grant(
+    monkeypatch: pytest.MonkeyPatch,
+    configured: str,
+    recorded: list[str],
+    requested: str | None,
+    retained: list[str] | None,
+) -> None:
+    from unittest.mock import AsyncMock
+
+    import jvagent.action.mcp.integral_oauth_auth as mod
+
+    endpoint = "http://core.invalid/api/oauth/token"
+    monkeypatch.delenv("INTEGRAL_OAUTH_SCOPE", raising=False)
+    monkeypatch.setattr(
+        mod,
+        "discover_authorization_server",
+        AsyncMock(return_value={"token_endpoint": endpoint}),
+    )
+    refresh = AsyncMock(return_value={"access_token": "renewed", "expires_in": 3600})
+    save = AsyncMock()
+    monkeypatch.setattr(mod, "refresh_access_token", refresh)
+    monkeypatch.setattr(mod, "_save_token_payload", save)
+    auth = mod.IntegralOAuthAuth(scope=configured)
+    payload = {
+        "scopes": recorded,
+        "refresh_token": "fixture",
+        "client_id": "client",
+        "token_uri": endpoint,
+    }
+    if requested is None:
+        with pytest.raises(mod.IntegralOAuthNotConnectedError, match="reconnect"):
+            await auth._refresh(_FakeNode(), payload)
+        refresh.assert_not_awaited()
+        save.assert_not_awaited()
+        return
+    assert await auth._refresh(_FakeNode(), payload) == "renewed"
+    assert refresh.await_args.kwargs["scope"] == requested
+    assert save.await_args.args[1]["scopes"] == retained
+
+
 def _oauth_client_with_token(transport: httpx.MockTransport, mcp_url: str):
     client = build_integral_oauth_client(
         server_name="integral_core",
