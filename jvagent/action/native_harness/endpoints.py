@@ -169,6 +169,7 @@ class HistoricalImportRequest(UsageReserveRequest):
 
     usd: Decimal = Field(ge=0, max_digits=12, decimal_places=6)
     naive_timestamp_zone: Literal["UTC"] | None = None
+    reconcile_lead_capture: bool = Field(default=False, strict=True)
     requests: int = Field(strict=True, ge=1, le=1_000_000_000)
     tokens: int = Field(strict=True, ge=0, le=1_000_000_000_000)
 
@@ -198,20 +199,29 @@ def _operator(request: Request) -> str:
     tags=["Native migration"],
 )
 async def inspect_historical_import(
-    action_id: str, interaction_id: str, naive_timestamp_zone: str | None = None
+    action_id: str,
+    interaction_id: str,
+    naive_timestamp_zone: str | None = None,
+    reconcile_lead_capture: bool = False,
 ) -> dict[str, Any]:
     """Inspect a live bounded source; no transcript or operator authority returned."""
+    from jvagent.harness.history_effects import scoped_lead_capture_history
     from jvagent.harness.history_import import inspect_history_import
     from jvagent.memory.distributed_conversation_lock import conversation_mutation_lock
 
     _, _, conversation = await _scope(action_id, interaction_id)
     async with conversation_mutation_lock(conversation.id):
-        _, _, conversation = await _scope(action_id, interaction_id)
+        action, _, conversation = await _scope(action_id, interaction_id)
         try:
-            plan = await inspect_history_import(
-                conversation, naive_timestamp_zone=naive_timestamp_zone
-            )
-        except (ValueError, KeyError, TypeError, ArithmeticError):
+            async with scoped_lead_capture_history(
+                action, conversation, enabled=reconcile_lead_capture
+            ) as lead_capture:
+                plan = await inspect_history_import(
+                    conversation,
+                    naive_timestamp_zone=naive_timestamp_zone,
+                    lead_capture=lead_capture,
+                )
+        except (ValueError, KeyError, TypeError, ArithmeticError, OSError):
             raise ValidationError(
                 "Historical state requires separate migration or reconciliation"
             ) from None
@@ -240,6 +250,7 @@ async def apply_historical_import(
         ) from None
     from pydantic_ai.models import infer_model
 
+    from jvagent.harness.history_effects import scoped_lead_capture_history
     from jvagent.harness.history_import import apply_history_import
     from jvagent.memory.distributed_conversation_lock import conversation_mutation_lock
 
@@ -248,21 +259,25 @@ async def apply_historical_import(
     async with conversation_mutation_lock(conversation.id):
         action, _, conversation = await _scope(action_id, interaction_id)
         try:
-            return await apply_history_import(
-                conversation,
-                source_digest=approval.digest,
-                usd=approval.usd,
-                tokens=approval.tokens,
-                requests=approval.requests,
-                actor=actor,
-                naive_timestamp_zone=approval.naive_timestamp_zone,
-                evidence=approval.evidence,
-                reason=approval.reason,
-                model=infer_model(action.model),
-                run_limit=action.max_run_cost_usd,
-                conversation_limit=action.max_conversation_cost_usd,
-            )
-        except (ValueError, KeyError, TypeError, ArithmeticError):
+            async with scoped_lead_capture_history(
+                action, conversation, enabled=approval.reconcile_lead_capture
+            ) as lead_capture:
+                return await apply_history_import(
+                    conversation,
+                    source_digest=approval.digest,
+                    usd=approval.usd,
+                    tokens=approval.tokens,
+                    requests=approval.requests,
+                    actor=actor,
+                    naive_timestamp_zone=approval.naive_timestamp_zone,
+                    lead_capture=lead_capture,
+                    evidence=approval.evidence,
+                    reason=approval.reason,
+                    model=infer_model(action.model),
+                    run_limit=action.max_run_cost_usd,
+                    conversation_limit=action.max_conversation_cost_usd,
+                )
+        except (ValueError, KeyError, TypeError, ArithmeticError, OSError):
             raise ValidationError(
                 "Historical source, baseline or import state requires reconciliation"
             ) from None

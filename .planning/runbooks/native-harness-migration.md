@@ -301,12 +301,32 @@ calls. The same amount recorded in multiple fields counts once. Conflicting
 amounts or currencies require reconciliation before approval. See
 `jvagent/harness/history_import.py:137` and `:554`.
 
-Admission currently requires completed default-channel ordinary text, settled
-reply delivery, no task/domain context or existing native spend, at most 64 legacy
-turns and no effects beyond reviewed reply/use_skill traces. Up to 32 qualified
+Admission requires completed default-channel ordinary text, settled reply
+delivery, no task/domain context or existing native spend, and at most 64 legacy
+turns. The default policy admits reviewed reply/use_skill traces. Up to 32 qualified
 nonexecuting notices can follow the legacy frontier. Malformed, mixed or unqualified
 state fails closed; do not purge it to force adoption. Source:
 `jvagent/harness/history_import.py:69`.
+
+### Reconcile a historical LeadGen capture
+
+For one completed stock LeadGen capture on the reviewed local filesystem
+destination, add `?reconcile_lead_capture=true` to the inspection request
+and `"reconcile_lead_capture": true` to its approval object. Use an isolated,
+quiesced cutover copy. Inspection checks the caller, completed invocation,
+provider observations, selected skill, legacy profile and exact bytes of the
+caller-scoped destination. The digest binds those observations. Apply checks
+the profile and file again before committing historical spend and the text
+approval. See `jvagent/action/leadgen/history_migration.py:74`,
+`jvagent/action/native_harness/endpoints.py:202` and
+`jvagent/harness/history_import.py:335`.
+
+Missing or changed state, unconfirmed writes, additional destinations or
+effects, and unsupported legacy receipts require separate reconciliation.
+After approval, normal native execution uses the frozen published text and
+the existing lead profile. Historical tools do not run during import or
+readback. See
+[the stock capture rehearsal](../reviews/2026-12-10-pr260-harness-integration.md#historical-leadgen-write-reconciliation).
 
 A signed-in jvchat client with an empty browser index can discover active,
 owned default-channel conversations for the selected Native Harness agent. The

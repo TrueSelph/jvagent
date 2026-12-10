@@ -303,3 +303,31 @@ mirrors and preserved a previously prepared USD 0.21 approval for manual
 reconciliation. These cover published text and explicit retained model costs.
 Historical mutations and incomplete provider usage require separate approval.
 See `tests/harness/native/test_history_import.py:594`.
+
+
+## Historical LeadGen write reconciliation
+
+The existing administrator import supports an opt-in reconciliation for one
+completed stock LeadGen capture to its reviewed local caller destination.
+It binds the original invocation, profile revision, destination and exact
+file digest to the approval. The normal source, scope and spend checks still
+apply. Historical provider observations must pair with their retained request,
+usage and cost receipts. See
+`jvagent/action/leadgen/history_migration.py:74` and
+`jvagent/harness/history_import.py:170`.
+
+A disposable copy of the original reference cutover graph inspected and applied
+the retained capture with five model requests, 18,115 recorded tokens and a USD
+0.024802 estimated baseline. An anonymous inspection returned HTTP 401.
+Inspection without the opt-in and application after a same-size destination
+change each returned HTTP 422. Restoring the exact file bytes permitted approval.
+Repeating the approval returned the same receipt. A fresh signed-in jvchat browser
+discovered the approved conversation and restored its reply. The next user
+message continued the same session through the official SDK and a loopback
+provider fixture. The fixture saw the original user/assistant text and the new
+message in one model request. The original Interaction, profile row and caller
+file retained their bytes throughout.
+
+The qualification is scoped to the reviewed local capture declaration. Hosted
+destinations, multiple historical captures, unresolved effects and unsupported
+legacy provider receipts still require reconciliation.

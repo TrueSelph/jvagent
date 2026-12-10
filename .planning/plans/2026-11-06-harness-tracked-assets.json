@@ -534,8 +534,8 @@
           "description",
           "name"
         ],
-        "tracked_directory_files": 22,
-        "tracked_directory_digest": "sha256:aeec20baa3e681c2a6a43a34d2b68c1538a41fecc14fc4fec457747aaca69d88"
+        "tracked_directory_files": 23,
+        "tracked_directory_digest": "sha256:57d325744eee12f2094796c388f16415e351030b7169293619bd32abbf15c594"
       },
       {
         "path": "jvagent/action/leadgen/examples/example_leadgen/SKILL.md",
@@ -1342,8 +1342,8 @@
         "sha256": "sha256:7e0f2f6665a3f25b27f9e962246b7d48b724bfff9e48a5881b9326fbf847074b",
         "name": "jvagent/leadgen",
         "archetype": "LeadGenAction",
-        "tracked_directory_files": 22,
-        "tracked_directory_digest": "sha256:9349ce760ebb3ccac5eccf9b13b770a263d8622d2853df5deb51a596c85816c4"
+        "tracked_directory_files": 23,
+        "tracked_directory_digest": "sha256:a3d03a7050f4fa268776d02430c63329a4aab246d84001ffb9b385b3dc243545"
       },
       {
         "path": "jvagent/action/mcp/info.yaml",
@@ -1505,7 +1505,7 @@
         "name": "jvagent/native_harness",
         "archetype": "NativeHarnessAction",
         "tracked_directory_files": 4,
-        "tracked_directory_digest": "sha256:1eb542c5fc84022cf8fe96b0dd21c9952667bb4a28cb9af57d3bad2c5873e3eb"
+        "tracked_directory_digest": "sha256:d976e6266cfeb5d28beafee469c488d61362acb83c52654cebc4c02d22d80c1d"
       },
       {
         "path": "jvagent/action/orchestrator/info.yaml",

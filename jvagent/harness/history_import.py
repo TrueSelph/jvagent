@@ -4,12 +4,14 @@ This never replays a legacy run. The protected Conversation receipt freezes only
 published user/assistant text and a separately labelled historical spend estimate.
 """
 
+from __future__ import annotations
+
 import hashlib
 import json
 import math
 from datetime import datetime, timezone
 from decimal import Decimal
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from jvspatial import flush_deferred_entities
 from pydantic_ai import RunContext
@@ -25,6 +27,9 @@ from pydantic_ai_harness.spend import SpendEntry, SpendLimits
 from pydantic_ai_harness.step_persistence import is_provider_valid
 
 from jvagent.harness.spend_store import ConversationSpendStore, native_budgets
+
+if TYPE_CHECKING:
+    from jvagent.action.leadgen.history_migration import LeadCaptureHistory
 
 VERSION = "published-text-import-v1"
 MAX_TURNS = 64
@@ -163,7 +168,10 @@ def _recorded_call_cost(data: dict[str, Any]) -> Decimal:
 
 
 async def inspect_history_import(
-    conversation: Any, *, naive_timestamp_zone: str | None = None
+    conversation: Any,
+    *,
+    naive_timestamp_zone: str | None = None,
+    lead_capture: LeadCaptureHistory | None = None,
 ) -> dict[str, Any]:
     """Prepare bounded facts from live scoped graph rows; never mutate them."""
     from jvspatial.core.context import get_default_context
@@ -225,6 +233,7 @@ async def inspect_history_import(
     messages = []
     source = []
     reported_cost = Decimal(0)
+    effects: list[dict[str, str]] = []
     model_events = tokens = 0
     legacy.sort(
         key=lambda r: (
@@ -277,12 +286,25 @@ async def inspect_history_import(
         ):
             raise ValueError("Historical Actions require effect reconciliation")
         metrics = c.get("observability_metrics", [])
-        if not isinstance(metrics, list):
+        if not isinstance(metrics, list) or any(
+            not isinstance(e, dict) for e in metrics
+        ):
             raise ValueError("Historical metrics require reconciliation")
-        _validate_single_attempt_receipt(metrics)
+        allowed_tools = {"reply", "use_skill"}
+        is_capture = any(
+            event.get("event_type") == "orchestrator_activation"
+            and isinstance(event.get("data"), dict)
+            and isinstance(event["data"].get("tools_invoked"), list)
+            and "leadgen__capture" in event["data"]["tools_invoked"]
+            for event in metrics
+        )
+        if lead_capture is not None and is_capture:
+            if effects or c.get("channel") != "default":
+                raise ValueError("Historical import requires one scoped capture")
+            allowed_tools.add("leadgen__capture")
+        else:
+            _validate_single_attempt_receipt(metrics)
         for event in metrics:
-            if not isinstance(event, dict):
-                raise ValueError("Historical metrics require reconciliation")
             kind = event.get("event_type")
             if kind == "model_attempt":
                 continue  # Already paired and accounted by the model_call receipt.
@@ -297,9 +319,9 @@ async def inspect_history_import(
                     raise ValueError("Historical tool trace is malformed")
                 for call in calls or []:
                     function = call.get("function") if isinstance(call, dict) else None
-                    if not isinstance(function, dict) or function.get("name") not in (
-                        "reply",
-                        "use_skill",
+                    if (
+                        not isinstance(function, dict)
+                        or function.get("name") not in allowed_tools
                     ):
                         raise ValueError(
                             "Historical tool effects require separate reconciliation"
@@ -329,7 +351,8 @@ async def inspect_history_import(
                 invoked = data.get("tools_invoked", [])
                 if not isinstance(invoked, list) or any(
                     not isinstance(n, str)
-                    or n not in {"reply", "use_skill", "(auto-start)"}
+                    or n not in allowed_tools
+                    and n != "(auto-start)"
                     for n in invoked
                 ):
                     raise ValueError(
@@ -343,7 +366,7 @@ async def inspect_history_import(
                 if not isinstance(invocations, list) or any(
                     not isinstance(i, dict)
                     or not isinstance(i.get("record"), dict)
-                    or i["record"].get("tool_name") not in ("reply", "use_skill")
+                    or i["record"].get("tool_name") not in allowed_tools
                     for i in invocations
                 ):
                     raise ValueError("Historical host effects require reconciliation")
@@ -351,10 +374,7 @@ async def inspect_history_import(
                 spans = event.get("spans", [])
                 if not isinstance(spans, list) or any(
                     not isinstance(s, dict)
-                    or (
-                        "tool_name" in s
-                        and s["tool_name"] not in ("reply", "use_skill")
-                    )
+                    or ("tool_name" in s and s["tool_name"] not in allowed_tools)
                     for s in spans
                 ):
                     raise ValueError("Historical trace effects require reconciliation")
@@ -362,6 +382,8 @@ async def inspect_history_import(
                 raise ValueError(
                     "Historical attempt or effect trace requires reconciliation"
                 )
+        if lead_capture is not None and is_capture:
+            effects.append(await lead_capture.inspect(row, metrics))
         messages.extend(
             [
                 ModelRequest(parts=[UserPromptPart(c["utterance"], timestamp=started)]),
@@ -390,6 +412,7 @@ async def inspect_history_import(
         "context": conversation.context,
         "naive_timestamp_zone": naive_timestamp_zone,
         "rows": source,
+        **({"effects": effects} if effects else {}),
     }
     return {
         "conversation_id": conversation.id,
@@ -406,6 +429,7 @@ async def inspect_history_import(
         "legacy_ledger_usd": str(ledger) if ledger is not None else None,
         "messages": frozen,
         "messages_digest": digest(frozen),
+        **({"effects": effects} if effects else {}),
     }
 
 
@@ -424,6 +448,7 @@ def _public(plan: dict[str, Any]) -> dict[str, Any]:
         "reported_cost_usd_minimum",
         "legacy_ledger_usd",
         "messages_digest",
+        "effects",
         "baseline",
         "actor",
         "evidence",
@@ -507,6 +532,7 @@ async def apply_history_import(
     run_limit: str,
     conversation_limit: str,
     naive_timestamp_zone: str | None = None,
+    lead_capture: LeadCaptureHistory | None = None,
 ) -> dict[str, Any]:
     """Prepare intent, add one SDK SpendEntry, acknowledge; retries are idempotent."""
     _locked(conversation)
@@ -549,7 +575,9 @@ async def apply_history_import(
     elif conversation.native_spend:
         raise ValueError("Existing native spending requires separate reconciliation")
     plan = await inspect_history_import(
-        conversation, naive_timestamp_zone=naive_timestamp_zone
+        conversation,
+        naive_timestamp_zone=naive_timestamp_zone,
+        lead_capture=lead_capture,
     )
     if prior and plan["digest"] != source_digest:
         raise ValueError("Historical source changed before import resumed")
