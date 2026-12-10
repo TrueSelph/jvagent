@@ -87,6 +87,30 @@ def check_case(
                 for value in expected.get("contains", [])
             )
         )
+    if case["id"] == "artifact":
+        downloads = (observation or {}).get("artifact_downloads")
+        if not isinstance(downloads, list):
+            return None
+        if len(downloads) != 1 or not isinstance(downloads[0], dict):
+            return False
+        receipt = downloads[0]
+        links = re.findall(r"https?://[^ )\]\n]+", text)
+        label = expected["download_readback"].encode()
+        content_hashes = (
+            "sha256:" + hashlib.sha256(candidate).hexdigest()
+            for candidate in (label, label + b"\n")
+        )
+        tools = persisted_tool_receipts(context)
+        return (
+            len(links) == 1
+            and receipt.get("reply_url_sha256")
+            == "sha256:" + hashlib.sha256(links[0].encode()).hexdigest()
+            and receipt.get("status") == 200
+            and receipt.get("body_sha256") in content_hashes
+            and tools.count("file_interface__write_file")
+            == expected["committed_effect_count"]
+            and tools.count("file_interface__share_file") == 1
+        )
     if case["id"] == "mcp-read":
         observation = observation or {}
         before = observation.get("before_asset")

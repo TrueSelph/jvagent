@@ -408,3 +408,46 @@ def test_research_requires_source_audit_receipt_and_citation() -> None:
         {**context, "response": "Inspect every 240 operating hours."},
         {"fetch_audit": [url]},
     )
+
+
+def test_artifact_requires_downloaded_body_matching_durable_link_and_one_write() -> (
+    None
+):
+    import hashlib
+
+    def digest(value: bytes) -> str:
+        return "sha256:" + hashlib.sha256(value).hexdigest()
+
+    case = {
+        "id": "artifact",
+        "expected": {"download_readback": "CEDAR-47", "committed_effect_count": 1},
+    }
+    url = "http://127.0.0.1:8133/files/frozen-test-link"
+    context = {
+        "response": f"[Download rehearsal.txt]({url})",
+        "emitted": True,
+        "native_steps": {
+            "effects": [
+                {"status": "completed", "tool_name": "file_interface__write_file"},
+                {"status": "completed", "tool_name": "file_interface__share_file"},
+            ]
+        },
+    }
+    receipt = {
+        "reply_url_sha256": digest(url.encode()),
+        "status": 200,
+        "body_sha256": digest(b"CEDAR-47"),
+    }
+    assert check_case(case, context) is None
+    assert check_case(case, context, {"artifact_downloads": [receipt]})
+    assert not check_case(case, context, {"artifact_downloads": []})
+    for field, value in (
+        ("body_sha256", digest(b"CEDAR-47 truncated")),
+        ("reply_url_sha256", digest(b"http://127.0.0.1:8133/files/partial")),
+        ("status", 404),
+    ):
+        assert not check_case(
+            case, context, {"artifact_downloads": [{**receipt, field: value}]}
+        )
+    context["native_steps"]["effects"].append(context["native_steps"]["effects"][0])
+    assert not check_case(case, context, {"artifact_downloads": [receipt]})

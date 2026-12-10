@@ -34,6 +34,7 @@ def create_fixture(
         "mcp",
         "interview",
         "research",
+        "artifact",
     }:
         raise ValueError("Unsupported workload fixture group")
     key = dotenv_values(key_env).get("OPENAI_API_KEY")
@@ -133,6 +134,28 @@ def create_fixture(
         actions.append(
             {"action": "contrib/research_fixture", "context": {"enabled": True}}
         )
+    if group == "artifact":
+        actions.extend(
+            [
+                {"action": "jvagent/file_interface", "context": {"enabled": True}},
+                {
+                    "action": "jvagent/access_control_action",
+                    "context": {
+                        "enabled": True,
+                        "permissions": {
+                            "default": {
+                                "tools": {
+                                    f"file_interface__{tool}": {
+                                        "allow": [{"group": "all"}]
+                                    }
+                                    for tool in ("write_file", "share_file")
+                                }
+                            }
+                        },
+                    },
+                },
+            ]
+        )
     if group == "interview":
         actions.append({"action": "jvagent/interview", "context": {"enabled": True}})
     if group == "visitor":
@@ -202,6 +225,12 @@ def create_fixture(
         "JVSPATIAL_CORS_ORIGINS": f"http://127.0.0.1:{ui}",
         "PYDANTIC_AI_NO_BANNER": "1",
     }
+    if group == "artifact":
+        environment.update(
+            JVAGENT_PUBLIC_BASE_URL=f"http://127.0.0.1:{api}",
+            JVSPATIAL_FILE_STORAGE_PROVIDER="local",
+            JVSPATIAL_FILES_ROOT_PATH=str(directory / "files"),
+        )
     path = directory / ".env"
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(descriptor, "w") as stream:
@@ -225,6 +254,7 @@ def main() -> None:
             "mcp",
             "interview",
             "research",
+            "artifact",
         ),
         default="conversation",
     )
