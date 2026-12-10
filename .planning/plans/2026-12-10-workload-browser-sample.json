@@ -10,12 +10,11 @@
       "unmeasured_scenarios": [
         "delegation",
         "failure-recovery",
-        "long-context",
         "proactive"
       ],
-      "observed_turns": 48,
+      "observed_turns": 51,
       "browser_p95_seconds": 9.789,
-      "median_tokens": 6411.5,
+      "median_tokens": 5759,
       "warm_rehearsal": {
         "turns": 18,
         "recorded_model_calls": 31,
@@ -1035,6 +1034,72 @@
           "artifact_share_receipts": 0,
           "artifact_downloads": [],
           "transient_link_variants": 0
+        },
+        {
+          "case_id": "long-context",
+          "replicate": 1,
+          "interaction_id": "n.Interaction.2a195a38e1144b2dacf3611d",
+          "response": "The coordination label is CEDAR-47.",
+          "browser_seconds": 1.17,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:2bdcbc46c57eaa30d5b7773c18d9c07c79f806fd35e8cf9b3daaa4afadcc7224",
+          "browser_copy_sha256": "sha256:ce4f5d0fa85e0aee1a5b65548486b855bce70500d0ca085cb93d64052ba24983",
+          "persisted_reply_sha256": "sha256:ce4f5d0fa85e0aee1a5b65548486b855bce70500d0ca085cb93d64052ba24983",
+          "model_calls": 1,
+          "total_tokens": 3685,
+          "estimated_usd": 0.007436,
+          "search_invocations": 0,
+          "seed_interaction_id": "n.Interaction.c119f1ccdab24de5870fd7d3",
+          "seed_sha256": "sha256:3fe47229879a569ca178f32615e993eaff3c7abc3c2ef3d655f50da22e305369",
+          "summary_tokens_included": 0,
+          "observed_unknown_cost_events": null
+        },
+        {
+          "case_id": "long-context",
+          "replicate": 2,
+          "interaction_id": "n.Interaction.809124703cef4f7191737c8b",
+          "response": "The coordination label is CEDAR-47.",
+          "browser_seconds": 1.126,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:91a6d9a9e4731a0ba7cb342cfa00be2eaf81e192d7540cff2f69d16f90172ac9",
+          "browser_copy_sha256": "sha256:ce4f5d0fa85e0aee1a5b65548486b855bce70500d0ca085cb93d64052ba24983",
+          "persisted_reply_sha256": "sha256:ce4f5d0fa85e0aee1a5b65548486b855bce70500d0ca085cb93d64052ba24983",
+          "model_calls": 1,
+          "total_tokens": 3685,
+          "estimated_usd": 0.007436,
+          "search_invocations": 0,
+          "seed_interaction_id": "n.Interaction.eb9857e9939c4e9292bb05b2",
+          "seed_sha256": "sha256:3fe47229879a569ca178f32615e993eaff3c7abc3c2ef3d655f50da22e305369",
+          "summary_tokens_included": 0,
+          "observed_unknown_cost_events": null
+        },
+        {
+          "case_id": "long-context",
+          "replicate": 3,
+          "interaction_id": "n.Interaction.3ffcbc14bb8644da98b8a66b",
+          "response": "CEDAR-47",
+          "browser_seconds": 1.101,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:96ddb1a420ac0f1c6ad1af948bd2646111407d2b81a83f6b2ad52e9f72391d36",
+          "browser_copy_sha256": "sha256:b53408bed8bcd8a22fc0385b763c67565696081eae2a589e8ba93502cea547c7",
+          "persisted_reply_sha256": "sha256:b53408bed8bcd8a22fc0385b763c67565696081eae2a589e8ba93502cea547c7",
+          "model_calls": 1,
+          "total_tokens": 3679,
+          "estimated_usd": 0.007388,
+          "search_invocations": 0,
+          "seed_interaction_id": "n.Interaction.80f54588a8a849e0a2ca837f",
+          "seed_sha256": "sha256:3fe47229879a569ca178f32615e993eaff3c7abc3c2ef3d655f50da22e305369",
+          "summary_tokens_included": 0,
+          "observed_unknown_cost_events": null
         }
       ],
       "visitor_setup_rehearsal": {
@@ -1048,18 +1113,23 @@
         "recorded_model_calls": 8,
         "total_tokens": 26084,
         "estimated_usd": 0.039706
+      },
+      "long_context_setup": {
+        "turns": 10,
+        "recorded_model_calls": 11,
+        "total_tokens": 40497,
+        "estimated_usd": 0.081702
       }
     },
     "native": {
       "unmeasured_scenarios": [
         "delegation",
         "failure-recovery",
-        "long-context",
         "proactive"
       ],
-      "observed_turns": 48,
+      "observed_turns": 51,
       "browser_p95_seconds": 6.852,
-      "median_tokens": 868.5,
+      "median_tokens": 934,
       "warm_rehearsal": {
         "turns": 18,
         "recorded_model_calls": 18,
@@ -2108,6 +2178,72 @@
           ],
           "transient_link_variants": 55,
           "unknown_cost_event_count": 0
+        },
+        {
+          "case_id": "long-context",
+          "replicate": 1,
+          "interaction_id": "n.Interaction.bdb864d468af42019d380c51",
+          "response": "The coordination label from the beginning of this conversation is \"CEDAR-47\".",
+          "browser_seconds": 4.023,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:17beecf31a9a0e16f757aa6fad86566cbbb7144e4719d8d8fb079364a2016650",
+          "browser_copy_sha256": "sha256:1b14071c559bf4a70f53c8beab4cad0d4bbb859c1facf33b96cb006157ef52a5",
+          "persisted_reply_sha256": "sha256:1b14071c559bf4a70f53c8beab4cad0d4bbb859c1facf33b96cb006157ef52a5",
+          "model_calls": 2,
+          "total_tokens": 2473,
+          "estimated_usd": 0.005672,
+          "search_invocations": 0,
+          "seed_interaction_id": "n.Interaction.9618e31ea3974be4b9f697e3",
+          "seed_sha256": "sha256:3fe47229879a569ca178f32615e993eaff3c7abc3c2ef3d655f50da22e305369",
+          "summary_tokens_included": 1953,
+          "observed_unknown_cost_events": 0
+        },
+        {
+          "case_id": "long-context",
+          "replicate": 2,
+          "interaction_id": "n.Interaction.5b476217edd24b6faaad7fae",
+          "response": "The coordination label from the beginning of this conversation is \"CEDAR-47\".",
+          "browser_seconds": 4.275,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:630fe95c100f35d32fb8b220a2a65ad95b52f75b467d8badf04dad140d6a693a",
+          "browser_copy_sha256": "sha256:1b14071c559bf4a70f53c8beab4cad0d4bbb859c1facf33b96cb006157ef52a5",
+          "persisted_reply_sha256": "sha256:1b14071c559bf4a70f53c8beab4cad0d4bbb859c1facf33b96cb006157ef52a5",
+          "model_calls": 2,
+          "total_tokens": 2472,
+          "estimated_usd": 0.00567,
+          "search_invocations": 0,
+          "seed_interaction_id": "n.Interaction.b5a25841ed4f4cddbfc7b0cc",
+          "seed_sha256": "sha256:3fe47229879a569ca178f32615e993eaff3c7abc3c2ef3d655f50da22e305369",
+          "summary_tokens_included": 1953,
+          "observed_unknown_cost_events": 0
+        },
+        {
+          "case_id": "long-context",
+          "replicate": 3,
+          "interaction_id": "n.Interaction.314e08512612494f931764d2",
+          "response": "The coordination label from the beginning of this conversation is \"CEDAR-47\".",
+          "browser_seconds": 3.358,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:42b26eb0038e2608eb90b3451aeb4710074e695f3affc9e52625fb5ab0f5afae",
+          "browser_copy_sha256": "sha256:1b14071c559bf4a70f53c8beab4cad0d4bbb859c1facf33b96cb006157ef52a5",
+          "persisted_reply_sha256": "sha256:1b14071c559bf4a70f53c8beab4cad0d4bbb859c1facf33b96cb006157ef52a5",
+          "model_calls": 2,
+          "total_tokens": 2479,
+          "estimated_usd": 0.003128,
+          "search_invocations": 0,
+          "seed_interaction_id": "n.Interaction.6801582de22c4fa7869e4d5d",
+          "seed_sha256": "sha256:3fe47229879a569ca178f32615e993eaff3c7abc3c2ef3d655f50da22e305369",
+          "summary_tokens_included": 1968,
+          "observed_unknown_cost_events": 0
         }
       ],
       "visitor_setup_rehearsal": {
@@ -2121,6 +2257,12 @@
         "recorded_model_calls": 9,
         "total_tokens": 6086,
         "estimated_usd": 0.014566
+      },
+      "long_context_setup": {
+        "turns": 8,
+        "recorded_model_calls": 8,
+        "total_tokens": 15399,
+        "estimated_usd": 0.017904
       }
     }
   }

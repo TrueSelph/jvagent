@@ -35,6 +35,101 @@ def persisted_tool_receipts(context: dict[str, Any]) -> list[str]:
     ]
 
 
+def long_context_check(
+    context: dict[str, Any], expected: dict[str, Any], observation: dict[str, Any]
+) -> bool | None:
+    seed = observation.get("seed_interaction")
+    if not isinstance(seed, dict):
+        return None
+    utterance = seed.get("utterance")
+    if (
+        not isinstance(utterance, str)
+        or "sha256:" + hashlib.sha256(utterance.encode()).hexdigest()
+        != expected["seed_sha256"]
+        or not seed.get("closed")
+        or not seed.get("emitted")
+        or any(
+            not seed.get(key) or seed[key] != context.get(key)
+            for key in ("session_id", "conversation_id")
+        )
+        or any(value not in context["response"] for value in expected["contains"])
+    ):
+        return False
+
+    calls = [
+        event["data"]
+        for event in context.get("observability_metrics", [])
+        if event.get("event_type") == "model_call"
+    ]
+    totals = [call.get("usage", {}).get("total_tokens") for call in calls]
+    usage = context.get("usage", {})
+    if (
+        not calls
+        or any(type(total) is not int or total <= 0 for total in totals)
+        or usage.get("model_call_count") != len(calls)
+        or usage.get("total_tokens") != sum(totals)
+    ):
+        return False
+
+    if observation.get("implementation") == "legacy":
+        return all(
+            any(
+                msg.get("role") == "user" and msg.get("content") == utterance
+                for msg in call.get("history", [])
+            )
+            for call in calls
+        )
+    if observation.get("implementation") != "native":
+        return None
+
+    run = context.get("native_run", {})
+    root_id = run.get("run_id")
+    seed_run_id = seed.get("native_run", {}).get("run_id")
+    steps = context.get("native_steps", {})
+    summaries = [
+        child.get("run_id")
+        for child in steps.get("runs", [])
+        if child.get("agent_name") == "summarizing_compaction"
+        and child.get("parent_run_id") == root_id
+        and child.get("conversation_id") == context["session_id"]
+    ]
+    snapshot = next(
+        (
+            item
+            for item in reversed(steps.get("snapshots", []))
+            if item.get("run_id") == root_id and item.get("state") == "complete"
+        ),
+        {},
+    )
+    parts = [
+        part
+        for message in snapshot.get("messages", [])
+        for part in message.get("parts", [])
+    ]
+    return bool(
+        root_id
+        and seed_run_id
+        and run.get("history_source", {}).get("source_run_id") == seed_run_id
+        and run.get("usage_complete") is True
+        and len(summaries) == 1
+        and summaries[0]
+        and Counter(call.get("native_run_id") for call in calls)
+        == Counter([root_id, summaries[0]])
+        and all(call.get("native_spend_receipt") is True for call in calls)
+        and any(
+            part.get("part_kind") == "compaction"
+            and all(value in str(part.get("content")) for value in expected["contains"])
+            for part in parts
+        )
+        and any(
+            part.get("part_kind") == "user-prompt"
+            and part.get("content") == context["utterance"]
+            for part in parts
+        )
+        and all(utterance not in str(part.get("content")) for part in parts)
+    )
+
+
 def check_case(
     case: dict[str, Any],
     context: dict[str, Any],
@@ -87,6 +182,8 @@ def check_case(
                 for value in expected.get("contains", [])
             )
         )
+    if case["id"] == "long-context":
+        return long_context_check(context, expected, observation or {})
     if case["id"] == "artifact":
         downloads = (observation or {}).get("artifact_downloads")
         if not isinstance(downloads, list):

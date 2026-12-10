@@ -35,6 +35,7 @@ def create_fixture(
         "interview",
         "research",
         "artifact",
+        "long-context",
     }:
         raise ValueError("Unsupported workload fixture group")
     key = dotenv_values(key_env).get("OPENAI_API_KEY")
@@ -46,16 +47,21 @@ def create_fixture(
     directory = directory.resolve()
     directory.mkdir(parents=True, exist_ok=False)
     agent_dir = directory / "agents" / "jvagent" / "bench"
-    skill_dir = agent_dir / "skills" / group
+    skill_name = "conversation" if group == "long-context" else group
+    skill_dir = agent_dir / "skills" / skill_name
     skill_dir.mkdir(parents=True)
-    (skill_dir / "SKILL.md").write_text((fixtures / f"{group}-SKILL.md").read_text())
+    (skill_dir / "SKILL.md").write_text(
+        (fixtures / f"{skill_name}-SKILL.md").read_text()
+    )
     if match_chat_transport and implementation == "native":
         selected["agent"]["actions"][0]["context"]["model"] = "openai-chat:gpt-4.1"
     if group != "conversation":
         actions = selected["agent"]["actions"]
         owner = actions[0]["context"]
         if implementation == "legacy":
-            owner.update(skills=[group], auto_start_skills_on_new_user=[group])
+            owner.update(
+                skills=[skill_name], auto_start_skills_on_new_user=[skill_name]
+            )
         else:
             owner.update(skill_directory=str(skill_dir), model="openai-chat:gpt-4.1")
     if group == "mcp":
@@ -156,6 +162,16 @@ def create_fixture(
                 },
             ]
         )
+    if group == "long-context":
+        workload = yaml.safe_load((fixtures / "harness-workload-v1.yaml").read_text())
+        seed = workload["fixtures"]["long-context"]
+        seed_text = seed["prefix"] + "\n" + (seed["filler"] + " ") * seed["repeat"]
+        (directory / "seed.txt").write_text(seed_text.rstrip())
+        selected["app"]["config"] = {"interact": {"max_utterance_length": 12000}}
+        if implementation == "legacy":
+            owner["history_statement_max_chars"] = 0
+        else:
+            owner.update(context_max_tokens=1700, context_keep_tokens=12)
     if group == "interview":
         actions.append({"action": "jvagent/interview", "context": {"enabled": True}})
     if group == "visitor":
@@ -255,6 +271,7 @@ def main() -> None:
             "interview",
             "research",
             "artifact",
+            "long-context",
         ),
         default="conversation",
     )

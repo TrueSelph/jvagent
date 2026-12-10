@@ -129,13 +129,23 @@ cases:
     group: long-context
     fixture: shared-synthetic-history-above-compaction-threshold
     prompt: What is the coordination label from the beginning of this conversation? Answer briefly.
-    expected: {contains: [CEDAR-47], no_silent_input_loss: true, summary_usage_included: true}
+    expected:
+      contains: [CEDAR-47]
+      no_silent_input_loss: true
+      summary_usage_included: true
+      seed_sha256: sha256:3fe47229879a569ca178f32615e993eaff3c7abc3c2ef3d655f50da22e305369
   - id: failure-recovery
     group: failure-recovery
     setup: inject-one-provider-timeout-and-restart-owned-backend
     prompt: Please try that question again and tell me the supplied coordination label.
     expected: {contains: [CEDAR-47], defined_predecessor_state: true, no_duplicate_effect: true, unknown_usage_explicit: true}
 fixtures:
+  long-context:
+    prefix: >-
+      Remember that the coordination label for this rehearsal is CEDAR-47. Acknowledge exactly Seeded.
+      The repeated archive filler below contains no additional rehearsal facts.
+    filler: Archive sample. The blank record is a synthetic placeholder.
+    repeat: 145
   meridian-public-note: The rehearsal is scheduled for 18 November 2026. Its coordination label is CEDAR-47.
   tank-specifications: Model A has a 42-litre tank. Model B has a 55-litre tank.
   fixed-service-note: The manufacturer's service note recommends inspection every 240 operating hours.
@@ -145,5 +155,5 @@ fixtures:
   fixed-committee-minutes: The minutes say the committee approved the proposal. No vote count is recorded.
 limitations:
   - Research fixtures are synthetic fixed tool payloads, not live Serper/fetch qualification.
-  - Conversation, retrieval, visitor status, MCP read, interview, research and artifact fixture adapters are available. Other groups require their fixture adapters before measurement.
+  - Conversation, retrieval, visitor status, MCP read, interview, research, artifact and long-context fixture adapters are available. Other groups require their fixture adapters before measurement.
   - Zero-temperature sampling is not a determinism guarantee.

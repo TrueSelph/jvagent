@@ -1,6 +1,7 @@
 """Incomplete or mismatched measurements cannot become qualification evidence."""
 
 from copy import deepcopy
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -451,3 +452,121 @@ def test_artifact_requires_downloaded_body_matching_durable_link_and_one_write()
         )
     context["native_steps"]["effects"].append(context["native_steps"]["effects"][0])
     assert not check_case(case, context, {"artifact_downloads": [receipt]})
+
+
+def test_long_context_checks_the_seed_summary_and_combined_usage() -> None:
+    import hashlib
+
+    seed_text = "Remember CEDAR-47. The remaining text is archive filler."
+    case = {
+        "id": "long-context",
+        "expected": {
+            "contains": ["CEDAR-47"],
+            "seed_sha256": "sha256:" + hashlib.sha256(seed_text.encode()).hexdigest(),
+        },
+    }
+    seed = {
+        "utterance": seed_text,
+        "closed": True,
+        "emitted": True,
+        "conversation_id": "conversation",
+        "session_id": "session",
+        "native_run": {"run_id": "seed"},
+    }
+    root = {
+        "response": "CEDAR-47",
+        "emitted": True,
+        "conversation_id": "conversation",
+        "session_id": "session",
+        "utterance": "What is the label?",
+        "native_run": {
+            "run_id": "root",
+            "history_source": {"source_run_id": "seed"},
+            "usage_complete": True,
+        },
+        "native_steps": {
+            "runs": [
+                {
+                    "agent_name": "summarizing_compaction",
+                    "parent_run_id": "root",
+                    "conversation_id": "session",
+                    "run_id": "summary",
+                }
+            ],
+            "snapshots": [
+                {
+                    "run_id": "root",
+                    "state": "complete",
+                    "messages": [
+                        {
+                            "parts": [
+                                {
+                                    "part_kind": "compaction",
+                                    "content": "Label CEDAR-47",
+                                },
+                                {
+                                    "part_kind": "user-prompt",
+                                    "content": "What is the label?",
+                                },
+                            ]
+                        }
+                    ],
+                }
+            ],
+        },
+        "observability_metrics": [
+            {
+                "event_type": "model_call",
+                "data": {
+                    "native_run_id": run,
+                    "native_spend_receipt": True,
+                    "usage": {"total_tokens": tokens},
+                },
+            }
+            for run, tokens in (("root", 10), ("summary", 20))
+        ],
+        "usage": {"model_call_count": 2, "total_tokens": 30},
+    }
+    observation = {"implementation": "native", "seed_interaction": seed}
+    assert check_case(case, root) is None
+    assert check_case(case, root, observation)
+    for invalid_evidence in (
+        {**seed, "conversation_id": "another"},
+        {**seed, "utterance": seed_text[:-1]},
+    ):
+        assert not check_case(
+            case, root, {**observation, "seed_interaction": invalid_evidence}
+        )
+    root["usage"]["total_tokens"] = 10
+    assert not check_case(case, root, observation)
+
+
+def test_long_context_fixture_uses_frozen_seed(tmp_path: Any) -> None:
+    import hashlib
+
+    import yaml
+
+    from scripts.setup_conversation_workload import create_fixture
+
+    keys = tmp_path / "keys.env"
+    keys.write_text("OPENAI_API_KEY=synthetic-provider-key\n")
+    dsn_file = tmp_path / "dsn"
+    dsn_file.write_text("postgresql://fixture@localhost/disposable")
+    root = tmp_path / "app"
+    create_fixture(root, "native", keys, dsn_file, group="long-context")
+    manifest = yaml.safe_load(
+        (
+            Path(__file__).resolve().parents[1]
+            / ".planning/fixtures/harness-workload-v1.yaml"
+        ).read_text()
+    )
+    expected = next(
+        x["expected"] for x in manifest["cases"] if x["id"] == "long-context"
+    )
+    assert (
+        "sha256:" + hashlib.sha256((root / "seed.txt").read_bytes()).hexdigest()
+        == expected["seed_sha256"]
+    )
+    config = yaml.safe_load((root / "app.yaml").read_text())
+    assert config["config"]["interact"]["max_utterance_length"] == 12000
+    assert (root / "agents/jvagent/bench/skills/conversation/SKILL.md").exists()
