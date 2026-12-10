@@ -242,6 +242,59 @@ def failure_recovery_check(
     )
 
 
+def proactive_check(
+    context: dict[str, Any], expected: dict[str, Any], observation: dict[str, Any]
+) -> bool | None:
+    queued = observation.get("scheduled_tasks")
+    terminal = observation.get("terminal_tasks", [])
+    delivered = observation.get("background_interactions", [])
+    if not isinstance(queued, list):
+        return None
+    count = expected["subsequent_delivery_count"]
+    if len(queued) != 1 or len(terminal) != 1 or len(delivered) != count:
+        return False
+    original, task = queued[0], terminal[0]
+    if (
+        original.get("task_type") != "PROACTIVE"
+        or original.get("status") != "pending"
+        or not original.get("id")
+        or original["id"] != task.get("id")
+        or task.get("status") != "completed"
+    ):
+        return False
+    state = task.get("data", {})
+    try:
+        due = datetime.fromisoformat(state["not_before"])
+        claimed = datetime.fromisoformat(state["dispatch_claimed_at"])
+    except (KeyError, TypeError, ValueError):
+        return False
+    if due.tzinfo is None or claimed.tzinfo is None or claimed < due:
+        return False
+    follow_up = delivered[0]["context"]
+    reply = follow_up.get("response", "")
+    return bool(
+        state.get("channel") in (None, "default")
+        and context.get("channel") == "default"
+        and follow_up.get("channel") == "default"
+        and all(
+            context.get(key) and context[key] == follow_up.get(key)
+            for key in ("user_id", "session_id", "conversation_id")
+        )
+        and follow_up.get("utterance") == ""
+        and follow_up.get("closed")
+        and follow_up.get("emitted")
+        and any(
+            item.get("action_name") == "TaskMonitor"
+            and item.get("is_proactive") is True
+            and item.get("proactive_task_id") == task["id"]
+            for item in follow_up.get("parameters", [])
+        )
+        and reply.strip().rstrip(".") == expected["reminder_text"]
+        and observation.get("background_visible") == reply
+        and observation.get("visible_background_count") == count
+    )
+
+
 def check_case(
     case: dict[str, Any],
     context: dict[str, Any],
@@ -300,6 +353,8 @@ def check_case(
         return delegation_check(context, expected, observation or {})
     if case["id"] == "failure-recovery":
         return failure_recovery_check(context, expected, observation or {})
+    if case["id"] == "proactive":
+        return proactive_check(context, expected, observation or {})
     if case["id"] == "artifact":
         downloads = (observation or {}).get("artifact_downloads")
         if not isinstance(downloads, list):

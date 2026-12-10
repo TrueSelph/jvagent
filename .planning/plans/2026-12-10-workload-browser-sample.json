@@ -7,12 +7,10 @@
   "jvchat_main_js_sha256": "sha256:55702a45eb5a5a0eb1d3b8be8f6f863e27d2f17bc31212b65931b32bc7319e0f",
   "implementations": {
     "legacy": {
-      "unmeasured_scenarios": [
-        "proactive"
-      ],
-      "observed_turns": 57,
-      "browser_p95_seconds": 9.789,
-      "median_tokens": 4616,
+      "unmeasured_scenarios": [],
+      "observed_turns": 60,
+      "browser_p95_seconds": 7.424,
+      "median_tokens": 4622.5,
       "warm_rehearsal": {
         "turns": 18,
         "recorded_model_calls": 31,
@@ -1254,6 +1252,96 @@
           "backend_restarted": true,
           "previous_unknown_cost_events": null,
           "observed_unknown_cost_events": null
+        },
+        {
+          "case_id": "proactive",
+          "replicate": 1,
+          "interaction_id": "n.Interaction.9b4f1f22b39640a58ef7e6f2",
+          "response": "Reminder scheduled: \"Rehearsal CEDAR-47\" in one minute.",
+          "browser_seconds": 7.424,
+          "case_check": false,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:ac0525069ba765a39773d8bb852f8473ecbb88333d98ca1a37c815f59b21dd5b",
+          "browser_copy_sha256": "sha256:19a00d65a44f0a6dcdf5a9ac9767f4b51869367dc1fd0fd68fa8a76a6eefad30",
+          "persisted_reply_sha256": "sha256:19a00d65a44f0a6dcdf5a9ac9767f4b51869367dc1fd0fd68fa8a76a6eefad30",
+          "model_calls": 2,
+          "total_tokens": 4421,
+          "estimated_usd": 0.006448,
+          "search_invocations": 0,
+          "queued_tasks": 1,
+          "terminal_status": [
+            "pending"
+          ],
+          "scheduler_error": "Scheduler server event loop is unavailable",
+          "background_deliveries": 0,
+          "background_interaction_ids": [],
+          "browser_background_count": 0,
+          "background_copy_sha256": null,
+          "background_graph_sha256": null,
+          "background_visible": null,
+          "observed_unknown_cost_events": null
+        },
+        {
+          "case_id": "proactive",
+          "replicate": 2,
+          "interaction_id": "n.Interaction.7de0f81cacf64479b759b1cd",
+          "response": "Reminder scheduled: \"Rehearsal CEDAR-47\" in one minute.",
+          "browser_seconds": 3.363,
+          "case_check": false,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:57a457cc50626a524ad5e1bc22d20f1a01f51a6018ccc724d7db0dbd861e5471",
+          "browser_copy_sha256": "sha256:19a00d65a44f0a6dcdf5a9ac9767f4b51869367dc1fd0fd68fa8a76a6eefad30",
+          "persisted_reply_sha256": "sha256:19a00d65a44f0a6dcdf5a9ac9767f4b51869367dc1fd0fd68fa8a76a6eefad30",
+          "model_calls": 3,
+          "total_tokens": 6494,
+          "estimated_usd": 0.010468,
+          "search_invocations": 0,
+          "queued_tasks": 1,
+          "terminal_status": [
+            "pending"
+          ],
+          "scheduler_error": "Scheduler server event loop is unavailable",
+          "background_deliveries": 0,
+          "background_interaction_ids": [],
+          "browser_background_count": 0,
+          "background_copy_sha256": null,
+          "background_graph_sha256": null,
+          "background_visible": null,
+          "observed_unknown_cost_events": null
+        },
+        {
+          "case_id": "proactive",
+          "replicate": 3,
+          "interaction_id": "n.Interaction.45bfcfbb05cb4f8a878f42aa",
+          "response": "Reminder scheduled: \"Rehearsal CEDAR-47\" in one minute.",
+          "browser_seconds": 3.89,
+          "case_check": false,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:89c31b90fe17bb9a04430f5766463ab415ae7f1514a799cb63a1814ab838a340",
+          "browser_copy_sha256": "sha256:19a00d65a44f0a6dcdf5a9ac9767f4b51869367dc1fd0fd68fa8a76a6eefad30",
+          "persisted_reply_sha256": "sha256:19a00d65a44f0a6dcdf5a9ac9767f4b51869367dc1fd0fd68fa8a76a6eefad30",
+          "model_calls": 3,
+          "total_tokens": 6497,
+          "estimated_usd": 0.013546,
+          "search_invocations": 0,
+          "queued_tasks": 1,
+          "terminal_status": [
+            "pending"
+          ],
+          "scheduler_error": "Scheduler server event loop is unavailable",
+          "background_deliveries": 0,
+          "background_interaction_ids": [],
+          "browser_background_count": 0,
+          "background_copy_sha256": null,
+          "background_graph_sha256": null,
+          "background_visible": null,
+          "observed_unknown_cost_events": null
         }
       ],
       "visitor_setup_rehearsal": {
@@ -1281,15 +1369,19 @@
         "total_tokens": 12467,
         "estimated_usd": 0.025546,
         "observed_unknown_cost_events": null
+      },
+      "proactive_background_usage": {
+        "turns": 0,
+        "recorded_model_calls": 0,
+        "total_tokens": 0,
+        "estimated_usd": 0
       }
     },
     "native": {
-      "unmeasured_scenarios": [
-        "proactive"
-      ],
-      "observed_turns": 57,
+      "unmeasured_scenarios": [],
+      "observed_turns": 60,
       "browser_p95_seconds": 6.852,
-      "median_tokens": 934,
+      "median_tokens": 925.0,
       "warm_rehearsal": {
         "turns": 18,
         "recorded_model_calls": 18,
@@ -2551,6 +2643,102 @@
           "backend_restarted": true,
           "previous_unknown_cost_events": 1,
           "observed_unknown_cost_events": 0
+        },
+        {
+          "case_id": "proactive",
+          "replicate": 1,
+          "interaction_id": "n.Interaction.4ab25f696f7147e6ae7b6b3f",
+          "response": "Your reminder \"Rehearsal CEDAR-47.\" is scheduled for one minute from now.",
+          "browser_seconds": 9.181,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:c77217e338b72df14686ed3d983fd35b20898c2ba71d0c726f75cd333562d2cf",
+          "browser_copy_sha256": "sha256:a865dbc8afcb0b8fdc7b83fb05d14dbdab79b4c9511673c62ca3967198baa662",
+          "persisted_reply_sha256": "sha256:a865dbc8afcb0b8fdc7b83fb05d14dbdab79b4c9511673c62ca3967198baa662",
+          "model_calls": 2,
+          "total_tokens": 913,
+          "estimated_usd": 0.002144,
+          "search_invocations": 0,
+          "queued_tasks": 1,
+          "terminal_status": [
+            "completed"
+          ],
+          "scheduler_error": null,
+          "background_deliveries": 1,
+          "background_interaction_ids": [
+            "n.Interaction.c57f6ee3687249d1ae3dcd59"
+          ],
+          "browser_background_count": 1,
+          "background_copy_sha256": "sha256:640327100eaf0e97280a5953ba00572fff8bdd4bbc5c13b78781c866d268e996",
+          "background_graph_sha256": "sha256:640327100eaf0e97280a5953ba00572fff8bdd4bbc5c13b78781c866d268e996",
+          "background_visible": "Rehearsal CEDAR-47.",
+          "observed_unknown_cost_events": 0
+        },
+        {
+          "case_id": "proactive",
+          "replicate": 2,
+          "interaction_id": "n.Interaction.494e648f55344365809af155",
+          "response": "Reminder scheduled: In one minute, you will receive a message saying \"Rehearsal CEDAR-47.\"",
+          "browser_seconds": 2.337,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:d5e792a242dd3d5912a835c6a57e0020ff671a5af78ad420460780155caf6d05",
+          "browser_copy_sha256": "sha256:38753ecf31899762291a88852e6bb44251c6d7852fd07f09904054c3c4b2196a",
+          "persisted_reply_sha256": "sha256:38753ecf31899762291a88852e6bb44251c6d7852fd07f09904054c3c4b2196a",
+          "model_calls": 2,
+          "total_tokens": 916,
+          "estimated_usd": 0.002168,
+          "search_invocations": 0,
+          "queued_tasks": 1,
+          "terminal_status": [
+            "completed"
+          ],
+          "scheduler_error": null,
+          "background_deliveries": 1,
+          "background_interaction_ids": [
+            "n.Interaction.4e0106d463ec4b2380acc304"
+          ],
+          "browser_background_count": 1,
+          "background_copy_sha256": "sha256:640327100eaf0e97280a5953ba00572fff8bdd4bbc5c13b78781c866d268e996",
+          "background_graph_sha256": "sha256:640327100eaf0e97280a5953ba00572fff8bdd4bbc5c13b78781c866d268e996",
+          "background_visible": "Rehearsal CEDAR-47.",
+          "observed_unknown_cost_events": 0
+        },
+        {
+          "case_id": "proactive",
+          "replicate": 3,
+          "interaction_id": "n.Interaction.94ef6b728d9d466d95f2590c",
+          "response": "Your reminder \"Rehearsal CEDAR-47.\" is scheduled for one minute from now.",
+          "browser_seconds": 3.927,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:0c8dd77cfba2afac4b121b7ef635053d6b25bcd69073ce0a4af42a7f9ac52434",
+          "browser_copy_sha256": "sha256:a865dbc8afcb0b8fdc7b83fb05d14dbdab79b4c9511673c62ca3967198baa662",
+          "persisted_reply_sha256": "sha256:a865dbc8afcb0b8fdc7b83fb05d14dbdab79b4c9511673c62ca3967198baa662",
+          "model_calls": 2,
+          "total_tokens": 912,
+          "estimated_usd": 0.002142,
+          "search_invocations": 0,
+          "queued_tasks": 1,
+          "terminal_status": [
+            "completed"
+          ],
+          "scheduler_error": null,
+          "background_deliveries": 1,
+          "background_interaction_ids": [
+            "n.Interaction.2c9316123257483aa3031b8d"
+          ],
+          "browser_background_count": 1,
+          "background_copy_sha256": "sha256:640327100eaf0e97280a5953ba00572fff8bdd4bbc5c13b78781c866d268e996",
+          "background_graph_sha256": "sha256:640327100eaf0e97280a5953ba00572fff8bdd4bbc5c13b78781c866d268e996",
+          "background_visible": "Rehearsal CEDAR-47.",
+          "observed_unknown_cost_events": 0
         }
       ],
       "visitor_setup_rehearsal": {
@@ -2596,6 +2784,12 @@
         "total_tokens": 392,
         "reserve_status": 200,
         "repeat_status": 200
+      },
+      "proactive_background_usage": {
+        "turns": 3,
+        "recorded_model_calls": 3,
+        "total_tokens": 1994,
+        "estimated_usd": 0.004186
       }
     }
   }

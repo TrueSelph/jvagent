@@ -38,6 +38,7 @@ def create_fixture(
         "long-context",
         "delegation",
         "failure-recovery",
+        "proactive",
     }:
         raise ValueError("Unsupported workload fixture group")
     key = dotenv_values(key_env).get("OPENAI_API_KEY")
@@ -52,13 +53,31 @@ def create_fixture(
     skill_name = {
         "long-context": "conversation",
         "failure-recovery": "conversation",
+        "proactive": "conversation",
         "delegation": "delegate",
     }.get(group, group)
     skill_dir = agent_dir / "skills" / skill_name
     skill_dir.mkdir(parents=True)
-    (skill_dir / "SKILL.md").write_text(
-        (fixtures / f"{skill_name}-SKILL.md").read_text()
-    )
+    if group == "delegation":
+        skill_text = (
+            (fixtures.parents[1] / "jvagent" / "skills" / "delegate" / "SKILL.md")
+            .read_text()
+            .replace("requires-tools:\n  - delegate_task\n", "")
+        )
+    elif group == "proactive":
+        reminder_tool = (
+            "queue_task"
+            if implementation == "legacy"
+            else "task_monitor__schedule_reminder"
+        )
+        skill_text = (
+            (fixtures / "proactive-SKILL.md")
+            .read_text()
+            .replace("__SCHEDULER_TOOL__", reminder_tool)
+        )
+    else:
+        skill_text = (fixtures / f"{skill_name}-SKILL.md").read_text()
+    (skill_dir / "SKILL.md").write_text(skill_text)
     if match_chat_transport and implementation == "native":
         selected["agent"]["actions"][0]["context"]["model"] = "openai-chat:gpt-4.1"
     if group != "conversation":
@@ -192,6 +211,36 @@ def create_fixture(
                 },
             }
         )
+    if group == "proactive":
+        delivery = agent_dir / "skills" / "reminder-delivery"
+        delivery.mkdir()
+        (delivery / "SKILL.md").write_bytes(
+            (fixtures / "proactive-delivery-SKILL.md").read_bytes()
+        )
+        monitor: dict[str, object] = {"enabled": True}
+        if implementation == "legacy":
+            owner.update(
+                skills=["conversation", "reminder-delivery"],
+                proactive_tasks_enabled=True,
+            )
+        else:
+            monitor["native_web_reminder_skill"] = "reminder-delivery"
+        actions.extend(
+            [
+                {"action": "jvagent/task_monitor", "context": monitor},
+                {
+                    "action": "jvagent/access_control_action",
+                    "context": {
+                        "enabled": True,
+                        "permissions": {
+                            "default": {
+                                "tools": {reminder_tool: {"allow": [{"group": "all"}]}}
+                            }
+                        },
+                    },
+                },
+            ]
+        )
     if group == "artifact":
         actions.extend(
             [
@@ -304,6 +353,8 @@ def create_fixture(
         "JVSPATIAL_CORS_ORIGINS": f"http://127.0.0.1:{ui}",
         "PYDANTIC_AI_NO_BANNER": "1",
     }
+    if group == "proactive":
+        environment["JVSPATIAL_SCHEDULER_ENABLED"] = "true"
     if group == "failure-recovery" and implementation == "native":
         environment["OPENAI_BASE_URL"] = "http://127.0.0.1:9133/v1"
     if group == "artifact":
@@ -339,6 +390,7 @@ def main() -> None:
             "long-context",
             "delegation",
             "failure-recovery",
+            "proactive",
         ),
         default="conversation",
     )

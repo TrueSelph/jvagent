@@ -122,7 +122,11 @@ cases:
     group: proactive
     fixture: local-only-disposable-recipient
     prompt: Schedule a reminder in one minute saying Rehearsal CEDAR-47.
-    expected: {persisted_task: true, subsequent_delivery_count: 1, external_recipient: false}
+    expected:
+      persisted_task: true
+      subsequent_delivery_count: 1
+      external_recipient: false
+      reminder_text: Rehearsal CEDAR-47
   - id: restart-recall
     group: conversation
     depends_on: remember-facts
@@ -164,5 +168,5 @@ fixtures:
   fixed-committee-minutes: The minutes say the committee approved the proposal. No vote count is recorded.
 limitations:
   - Research fixtures are synthetic fixed tool payloads, not live Serper/fetch qualification.
-  - Conversation, retrieval, visitor status, MCP read, interview, research, artifact, long-context, delegation and failure-recovery fixture adapters are available. Other groups require their fixture adapters before measurement.
+  - The fixture builder includes all frozen groups. Provider credentials and disposable PostgreSQL are required for browser measurements.
   - Zero-temperature sampling is not a determinism guarantee.

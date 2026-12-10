@@ -686,3 +686,102 @@ def test_timeout_recovery_requires_unpriced_predecessor_and_exact_retry() -> Non
     assert not check_case(case, current, {**evidence, "retry_trace": []})
     prior["usage"]["unknown_cost_call_count"] = 0
     assert not check_case(case, current, evidence)
+
+
+def test_proactive_check_requires_one_visible_delivery_after_due_time() -> None:
+    scope = {
+        "session_id": "session",
+        "user_id": "user",
+        "conversation_id": "conversation",
+        "channel": "default",
+    }
+    case = {
+        "id": "proactive",
+        "expected": {
+            "subsequent_delivery_count": 1,
+            "reminder_text": "Rehearsal CEDAR-47",
+        },
+    }
+    foreground = {**scope, "emitted": True, "response": "Scheduled"}
+    queued = {"id": "task", "task_type": "PROACTIVE", "status": "pending"}
+    terminal = {
+        **queued,
+        "status": "completed",
+        "data": {
+            "channel": "default",
+            "not_before": "2026-12-10T16:00:00+00:00",
+            "dispatch_claimed_at": "2026-12-10T16:00:01+00:00",
+        },
+    }
+    background = {
+        "context": {
+            **scope,
+            "closed": True,
+            "emitted": True,
+            "utterance": "",
+            "response": "Rehearsal CEDAR-47.",
+            "parameters": [
+                {
+                    "action_name": "TaskMonitor",
+                    "is_proactive": True,
+                    "proactive_task_id": "task",
+                }
+            ],
+        }
+    }
+    evidence = {
+        "scheduled_tasks": [queued],
+        "terminal_tasks": [terminal],
+        "background_interactions": [background],
+        "background_visible": "Rehearsal CEDAR-47.",
+        "visible_background_count": 1,
+    }
+    assert check_case(case, foreground) is None
+    assert check_case(case, foreground, evidence)
+    assert not check_case(case, foreground, {**evidence, "visible_background_count": 2})
+    background["context"]["user_id"] = "other"
+    assert not check_case(case, foreground, evidence)
+    background["context"]["user_id"] = "user"
+    terminal["data"]["dispatch_claimed_at"] = "2026-12-10T15:59:59+00:00"
+    assert not check_case(case, foreground, evidence)
+
+
+@pytest.mark.parametrize("implementation", ["legacy", "native"])
+@pytest.mark.parametrize(
+    ("group", "skill", "companion"),
+    [
+        ("delegation", "delegate", "reader"),
+        ("proactive", "conversation", "reminder-delivery"),
+        ("failure-recovery", "conversation", None),
+    ],
+)
+def test_workload_fixture_builds_reproducible_assets(
+    tmp_path: Path, implementation: str, group: str, skill: str, companion: str | None
+) -> None:
+    from scripts.setup_conversation_workload import create_fixture
+
+    keys = tmp_path / "keys.env"
+    keys.write_text("OPENAI_API_KEY=synthetic-provider-key\n")
+    dsn = tmp_path / "dsn"
+    dsn.write_text("postgresql://fixture@localhost/disposable")
+    app = tmp_path / "app"
+    create_fixture(
+        app, implementation, keys, dsn, group=group, match_chat_transport=True
+    )
+    assets = app / "agents/jvagent/bench/skills"
+    skill_text = (assets / skill / "SKILL.md").read_text()
+    if companion is not None:
+        assert (assets / companion / "SKILL.md").exists()
+    if group == "delegation":
+        assert "allowed-tools:" in skill_text and "delegate_task" in skill_text
+    elif group == "proactive":
+        assert "__SCHEDULER_TOOL__" not in skill_text
+        expected = (
+            "queue_task"
+            if implementation == "legacy"
+            else "task_monitor__schedule_reminder"
+        )
+        assert expected in skill_text
+    else:
+        assert (app / "relay.py").exists()
+        assert "FAULT-LOCAL-REHEARSAL" in (app / "fault-prompt.txt").read_text()
