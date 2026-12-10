@@ -535,7 +535,7 @@
           "name"
         ],
         "tracked_directory_files": 22,
-        "tracked_directory_digest": "sha256:25cce0a35fdedf6eca560957d33f993c27dbca2d2614e25c34ff18586954c4b5"
+        "tracked_directory_digest": "sha256:072fb28c3f4106000b80c32d33fe7dfa719c60f9eece43a23e591cbf97ad02a6"
       },
       {
         "path": "jvagent/action/leadgen/examples/example_leadgen/SKILL.md",
@@ -1343,7 +1343,7 @@
         "name": "jvagent/leadgen",
         "archetype": "LeadGenAction",
         "tracked_directory_files": 22,
-        "tracked_directory_digest": "sha256:ed73f3f96bf41db4a0c483d52ee7f1be8cc4dc84d56855dabf0fb2403b5c8558"
+        "tracked_directory_digest": "sha256:9192389a2bc8ad894c11c8d7ed455ac205af0276a5630afb71435d92758e460b"
       },
       {
         "path": "jvagent/action/mcp/info.yaml",

@@ -149,6 +149,29 @@ remain blocking requirements for the final migration/cutover implementation.
 Bounded rehearsal and explicit remaining cases:
 [2026-11-05 migration evidence](../plans/2026-11-05-native-migration.md).
 
+### LeadGen local-storage rollback
+
+The [cross-version rehearsal](../reviews/2026-12-10-pr260-harness-integration.md#cross-version-leadgen-rollback)
+covers a single-worker stock LeadGen graph and the bundled caller-scoped file
+destination. Quiesce the writer and keep the graph, caller files, original
+configuration and artifacts together. Rehearse restoration on an isolated copy
+before handing ownership to the older artifact. Its bundled stdio server uses
+the app's `.files` directory by default. Stage the copied caller files there and
+point the older app at the same directory. Verify both the graph and the caller's
+actual `lead.json` after a write. A reply can confirm capture even when the
+bundled server wrote into a different root. See `jvagent/action/leadgen/sync.py:211`
+and `jvagent/action/leadgen/native_storage.py:116` for current path and readback policy.
+
+New native captures save a copy of the capture receipt inside the existing lead
+record payload. Older graph serializers can remove the newer top-level field
+while preserving this copy. Existing top-level-only receipts remain readable on
+the native artifact and need reconciliation before a writable downgrade. A
+preserved receipt describes the original native effect. The current native
+verifier requires matching effect identity and state and checks the file when
+applicable. Reconcile any unconfirmed effects before changing owners. See
+`jvagent/action/leadgen/store.py:109`, `:167` and
+`jvagent/action/leadgen/native_capture.py:215`.
+
 Latest finite-catalog/retirement rehearsal and current reference blockers:
 [configuration cutover evidence](../plans/2026-11-05-native-config-cutover.md).
 The CLI may emit environment-loading logs before its JSON report; use the returned

@@ -71,13 +71,14 @@ class LocalLeadCaptureTool(NativeMutationTool):
             raise ValueError("Recorded lead capture intent is malformed")
         user, interaction = await _capture_owner(visitor)
         record = await LeadRecord.get_for_user(user)
-        if record is None or record.native_capture_receipt != _capture_receipt(
-            user, interaction, fields, record.get_yaml()
-        ):
+        if record is None:
+            raise ValueError("Lead capture has no matching durable receipt")
+        receipt = _capture_receipt(user, interaction, fields, record.get_yaml())
+        if record.get_native_capture_receipt() != receipt:
             raise ValueError("Lead capture has no matching durable receipt")
         return ToolReturn(
             return_value={"status": "verified", "fields_verified": sorted(fields)},
-            metadata={"jv_resource_version": record.native_capture_receipt},
+            metadata={"jv_resource_version": receipt},
         )
 
 
@@ -134,7 +135,7 @@ def local_capture_tool(action: "LeadGenAction") -> LocalLeadCaptureTool:
             observed = await LeadRecord.get_for_user(user)
             if (
                 observed is None
-                or observed.native_capture_receipt != receipt
+                or observed.get_native_capture_receipt() != receipt
                 or any(
                     observed.get_yaml().get(key) != value
                     for key, value in updates.items()
@@ -229,7 +230,7 @@ class ScopedLeadCaptureTool(NativeMutationTool):
             raise ValueError("LeadGen capture has no durable profile")
         profile = record.get_yaml()
         receipt = _scoped_receipt(spec, user.id, interaction.id, fields, profile)
-        if record.native_capture_receipt != receipt:
+        if record.get_native_capture_receipt() != receipt:
             raise ValueError("LeadGen capture has no matching durable receipt")
         data = native_storage.file_payload(spec, profile)
         if data is not None:
@@ -328,7 +329,7 @@ async def scoped_capture_tool(action: "LeadGenAction") -> ScopedLeadCaptureTool:
             observed = await LeadRecord.get_for_user(user)
             if (
                 observed is None
-                or observed.native_capture_receipt != receipt
+                or observed.get_native_capture_receipt() != receipt
                 or (
                     receipt
                     != _scoped_receipt(

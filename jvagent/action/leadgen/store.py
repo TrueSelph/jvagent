@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Optional
 
@@ -18,6 +19,7 @@ logger = logging.getLogger(__name__)
 #: No default field vocabulary: the skill spec is the only source of field
 #: names. A record created without an explicit list carries no required fields.
 DEFAULT_REQUIRED_FIELDS: List[str] = []
+_NATIVE_RECEIPT_KEY = "_leadgen_native_capture_receipt"
 
 
 @compound_index(
@@ -92,13 +94,32 @@ class LeadRecord(Node):
     last_updated: Optional[datetime] = attribute(default=None)
     created_at: datetime = attribute(default_factory=lambda: datetime.now(timezone.utc))
 
-    def get_yaml(self) -> Dict[str, Any]:
+    def _load_frontmatter(self) -> Dict[str, Any]:
         try:
-            return json.loads(self.yaml_frontmatter or "{}")
+            data = json.loads(self.yaml_frontmatter or "{}")
         except json.JSONDecodeError:
             return {}
+        return data if isinstance(data, dict) else {}
+
+    def get_yaml(self) -> Dict[str, Any]:
+        data = self._load_frontmatter()
+        data.pop(_NATIVE_RECEIPT_KEY, None)
+        return data
+
+    def get_native_capture_receipt(self) -> Optional[str]:
+        data = self._load_frontmatter()
+        receipt = data.get(_NATIVE_RECEIPT_KEY, self.native_capture_receipt)
+        if not isinstance(receipt, str) or not re.fullmatch(r"[0-9a-f]{64}", receipt):
+            return None
+        if self.native_capture_receipt and self.native_capture_receipt != receipt:
+            return None
+        return receipt
 
     async def set_yaml(self, data: Dict[str, Any]) -> None:
+        data = {key: value for key, value in data.items() if key != _NATIVE_RECEIPT_KEY}
+        current = self._load_frontmatter()
+        if _NATIVE_RECEIPT_KEY in current:
+            data[_NATIVE_RECEIPT_KEY] = current[_NATIVE_RECEIPT_KEY]
         self.yaml_frontmatter = json.dumps(data, indent=2, default=str)
         self.last_updated = datetime.now(timezone.utc)
         await self.save()
@@ -146,9 +167,11 @@ class LeadRecord(Node):
     async def update_yaml(
         self, updates: Dict[str, Any], *, native_capture_receipt: Optional[str] = None
     ) -> bool:
-        current = self.get_yaml()
+        current = self._load_frontmatter()
         changed = False
         for key, value in updates.items():
+            if key == _NATIVE_RECEIPT_KEY:
+                continue
             if key.startswith("_"):
                 current[key] = value
                 changed = True
@@ -156,8 +179,13 @@ class LeadRecord(Node):
             if current.get(key) != value:
                 current[key] = value
                 changed = True
-        if changed:
+        if native_capture_receipt is not None:
+            self.native_capture_receipt = native_capture_receipt
+            # Older LeadRecord serializers preserve frontmatter during capture.
+            current[_NATIVE_RECEIPT_KEY] = native_capture_receipt
+        if changed or native_capture_receipt is not None:
             self.yaml_frontmatter = json.dumps(current, indent=2, default=str)
+        if changed:
             self.last_updated = datetime.now(timezone.utc)
             missing = self.get_missing_fields()
             self.missing_fields = ", ".join(missing)
@@ -169,8 +197,6 @@ class LeadRecord(Node):
                 self.enrichment_status = "partial"
             else:
                 self.enrichment_status = "none"
-        if native_capture_receipt is not None:
-            self.native_capture_receipt = native_capture_receipt
         if changed or native_capture_receipt is not None:
             await self.save()
         return changed

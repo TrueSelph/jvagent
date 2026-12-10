@@ -248,6 +248,21 @@ async def test_interrupted_local_capture_recovers_only_its_own_durable_write(
     }
     assert "old, new" not in str(inspection.facts)
     assert writes == [readback.id]
+    # The previous wheel writes the frontmatter and drops unknown graph fields.
+    readback.native_capture_receipt = ""
+    await readback.save()
+    readback = await LeadRecord.get_for_user(user)
+    assert readback and readback.get_yaml() == {"interest": "old, new"}
+    assert (await inspect()).facts == inspection.facts
+    await readback.set_yaml(
+        {**readback.get_yaml(), "_leadgen_native_capture_receipt": "0" * 64}
+    )
+    assert (await inspect()).facts == inspection.facts
+    readback.native_capture_receipt = "0" * 64
+    await readback.save()
+    with pytest.raises(ValueError, match="matching durable receipt"):
+        await inspect()
+    readback.native_capture_receipt = ""
     await readback.update_yaml({"interest": "changed"})
     with pytest.raises(ValueError, match="matching durable receipt"):
         await inspect()
