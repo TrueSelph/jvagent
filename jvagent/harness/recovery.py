@@ -1,8 +1,10 @@
 """Host admission for a fresh user turn, never automatic execution replay."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 from datetime import timezone
-from typing import Any, Iterator
+from typing import TYPE_CHECKING, Any, Iterator
 
 from pydantic_ai import DeferredToolResults
 from pydantic_ai.messages import (
@@ -18,6 +20,9 @@ from pydantic_ai_harness.step_persistence.recovery import inspect_recovery
 from jvagent.harness.media_store import NativeMediaError, NativeMediaMissing
 from jvagent.harness.step_store import InteractionStepStore
 
+if TYPE_CHECKING:
+    from jvagent.harness.reconciliation import TimeoutReservePolicy
+
 INPUT_CHECKPOINT_POLICY = "accepted-input-v1"
 RECOVERY_NOTICE = "This conversation needs recovery before another model request can run. Start a new conversation or ask an administrator to reconcile the previous turn."
 MAX_BLOCKED_NOTICES = 32
@@ -25,6 +30,13 @@ MAX_BLOCKED_NOTICES = 32
 
 class NativeHistoryError(RuntimeError):
     """The predecessor cannot safely supply this conversation's context."""
+
+
+class ProviderUsageUnreconciled(NativeHistoryError):
+    """The SDK history is eligible once the unknown provider usage is covered."""
+
+    def __init__(self) -> None:
+        super().__init__("Previous provider usage requires reconciliation")
 
 
 @dataclass
@@ -64,6 +76,7 @@ async def history_for_new_turn(
     user_id: str,
     session_id: str,
     conversation: Any = None,
+    timeout_policy: TimeoutReservePolicy | None = None,
 ) -> NativeHistory:
     """Recover SDK history, then project only confirmed nonexecuting notices."""
     approval = (
@@ -119,6 +132,8 @@ async def history_for_new_turn(
                 conversation_id=conversation_id,
                 user_id=user_id,
                 session_id=session_id,
+                conversation=conversation,
+                timeout_policy=timeout_policy,
             )
         except (NativeMediaError, NativeMediaMissing):
             raise NativeHistoryError(
@@ -217,7 +232,13 @@ async def resolve_history_predecessor(
 
 
 async def _history_for_run(
-    previous: Any, *, conversation_id: str, user_id: str, session_id: str
+    previous: Any,
+    *,
+    conversation_id: str,
+    user_id: str,
+    session_id: str,
+    conversation: Any = None,
+    timeout_policy: TimeoutReservePolicy | None = None,
 ) -> tuple[list[ModelMessage], dict[str, str]]:
     """Use delivered history or a terminal failed run's accepted input.
 
@@ -326,7 +347,10 @@ async def _history_for_run(
     if previous.usage.get("unknown_cost_call_count", 0) and not has_usage_reserve(
         previous
     ):
-        raise NativeHistoryError("Previous provider usage requires reconciliation")
+        if timeout_policy is None or not await timeout_policy.reserve(
+            previous, conversation, records=records, store=store
+        ):
+            raise ProviderUsageUnreconciled()
     messages = list(snapshot.messages)
     if previous.has_emitted() and previous.response:
         # This is the observed JV response (usually a canned failure notice),

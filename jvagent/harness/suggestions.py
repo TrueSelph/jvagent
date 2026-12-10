@@ -38,7 +38,7 @@ async def settle_delivered_suggestions(
     from jvagent.core.execution_owner import require_dead_native_owner
     from jvagent.harness.accounting import project_native_usage
     from jvagent.harness.reconciliation import has_usage_reserve
-    from jvagent.harness.recovery import NativeHistoryError
+    from jvagent.harness.recovery import NativeHistoryError, ProviderUsageUnreconciled
 
     child = await store.get_run(run_id=suggestion_run_id(parent.run_id))
     if child is None:
@@ -104,7 +104,7 @@ async def settle_delivered_suggestions(
     if projected.usage["unknown_cost_call_count"] and not has_usage_reserve(
         interaction
     ):
-        raise NativeHistoryError("Previous provider usage requires reconciliation")
+        raise ProviderUsageUnreconciled()
 
 
 @dataclass

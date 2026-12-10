@@ -262,3 +262,28 @@ and `jvchat/src/hooks/useConversations.test.tsx:24`.
 The qualification covers the loopback reference jvchat and the existing bounded
 reply window. Hosted channels, older transcript pages and historical tool/cost
 backfill remain open.
+
+
+## First-request timeout recovery
+
+An opted-in Native Harness Action can reserve the original turn's run cost
+ceiling when its first SDK model request ends with an HTTP 408 before streaming.
+The host checks the terminal SDK event sequence, the delivered failure notice,
+and the Action, model, and channel policy. It applies the reserve through the
+existing spend store before the next user turn can use the accepted input.
+See `jvagent/harness/reconciliation.py:19` and
+`jvagent/harness/recovery.py:339`.
+
+Three fresh jvchat sessions on a disposable PostgreSQL graph received one
+HTTP 408 apiece from a loopback OpenAI-compatible fixture. A new backend process
+resumed each conversation on the next user message. Each continuation passed the
+retained input to the fixture in one request, and browser Copy matched the
+saved reply. The original unknown-use count and SDK records were unchanged, and
+each predecessor recorded one applied reserve equal to its declared USD 2
+run ceiling. A separate regression loses the spend acknowledgement after
+writing it and verifies the retry completes the existing reserve without a
+second debit. See `tests/harness/native/test_reconciliation.py:54`.
+
+These controls qualify the local failure and restart path. The frozen W6
+comparison retains its results. Provider-backed remeasurement and independent
+review remain open.

@@ -22,6 +22,7 @@ def create_fixture(
     *,
     group: str = "conversation",
     match_chat_transport: bool = False,
+    reserve_first_request_timeout: bool = False,
 ) -> None:
     """Write the frozen declarations and private credentials into a new directory."""
     fixtures = Path(__file__).resolve().parents[1] / ".planning" / "fixtures"
@@ -41,6 +42,11 @@ def create_fixture(
         "proactive",
     }:
         raise ValueError("Unsupported workload fixture group")
+    if reserve_first_request_timeout and (implementation, group) != (
+        "native",
+        "failure-recovery",
+    ):
+        raise ValueError("The timeout reserve applies to the native recovery fixture")
     key = dotenv_values(key_env).get("OPENAI_API_KEY")
     dsn = dsn_file.read_text().strip()
     if not key or not dsn.startswith(("postgres://", "postgresql://")):
@@ -284,6 +290,8 @@ def create_fixture(
             selected["agent"]["actions"][1]["context"][
                 "api_endpoint"
             ] = "http://127.0.0.1:9132/v1"
+        elif reserve_first_request_timeout:
+            owner["reserve_first_request_timeout"] = True
     if group == "interview":
         actions.append({"action": "jvagent/interview", "context": {"enabled": True}})
     if group == "visitor":
@@ -399,6 +407,11 @@ def main() -> None:
         action="store_true",
         help="Use OpenAI Chat Completions on both conversation fixtures",
     )
+    parser.add_argument(
+        "--reserve-first-request-timeout",
+        action="store_true",
+        help="Enable the native timeout reserve for a new recovery qualification",
+    )
     args = parser.parse_args()
     create_fixture(
         args.directory,
@@ -407,6 +420,7 @@ def main() -> None:
         args.dsn_file,
         group=args.group,
         match_chat_transport=args.match_chat_transport,
+        reserve_first_request_timeout=args.reserve_first_request_timeout,
     )
     print(
         f"Created {args.implementation} fixture at {args.directory}; credentials are in its private .env"

@@ -14,11 +14,12 @@ from pydantic_ai_harness.spend import SpendLimits
 
 from jvagent.harness.accounting import recover_native_usage
 from jvagent.harness.reconciliation import (
+    TimeoutReservePolicy,
     has_usage_reserve,
     recovery_digest,
     reserve_unknown_usage,
 )
-from jvagent.harness.recovery import history_for_new_turn
+from jvagent.harness.recovery import ProviderUsageUnreconciled, history_for_new_turn
 from jvagent.harness.spend_store import ConversationSpendStore, native_budgets
 from jvagent.memory.conversation import Conversation
 from jvagent.memory.interaction import Interaction
@@ -50,6 +51,120 @@ async def reserve(
     )
     arguments.update(changes)
     return await reserve_unknown_usage(previous, conversation, **arguments)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "mismatch",
+    [
+        None,
+        "policy_removed",
+        "no_prior_policy",
+        "action",
+        "model",
+        "channel",
+        "undelivered",
+    ],
+)
+async def test_timeout_reserve_uses_only_original_scoped_authority(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mismatch: str | None
+) -> None:
+    from pydantic_ai import models
+
+    previous, conversation = await pending(tmp_path)
+    monkeypatch.setattr(models, "infer_model", lambda model: TestModel())
+    policy = TimeoutReservePolicy("action", "test", "default", "20")
+    previous.native_run = {
+        **previous.native_run,
+        "limits": {"max_run_cost_usd": "0.50"},
+    }
+    if mismatch != "no_prior_policy":
+        previous.native_run["timeout_reserve_candidate"] = policy.receipt()
+    previous.closed = True
+    if mismatch == "action":
+        policy = TimeoutReservePolicy("other", "test", "default", "20")
+    elif mismatch == "model":
+        policy = TimeoutReservePolicy("action", "other", "default", "20")
+    elif mismatch == "channel":
+        policy = TimeoutReservePolicy("action", "test", "other", "20")
+    elif mismatch == "undelivered":
+        previous.closed = False
+    await previous.save()
+    context = dict(
+        conversation_id=conversation.id,
+        user_id="caller",
+        session_id="session",
+        conversation=conversation,
+        timeout_policy=None if mismatch == "policy_removed" else policy,
+    )
+    original_steps = previous.native_steps
+    if mismatch is not None:
+        with pytest.raises(ProviderUsageUnreconciled):
+            await history_for_new_turn(previous, **context)
+        assert conversation.native_spend == {}
+        assert "usage_reserve" not in previous.native_run
+        return
+
+    recovered = await history_for_new_turn(previous, **context)
+    assert recovered.source == {"frontier": "accepted_input", "source_run_id": "failed"}
+    assert has_usage_reserve(previous)
+    assert previous.native_run["usage_reserve"]["actor"] == "action-policy:action"
+    assert previous.usage["unknown_cost_call_count"] == 1
+    assert previous.usage["model_call_count"] == 0
+    assert previous.usage["estimated_cost_usd"] == 0.5
+    assert previous.native_steps == original_steps
+    committed = dict(conversation.native_spend)
+    assert len(committed) == 2
+    assert all(
+        Decimal(status["spent"]["usd"]) == Decimal("0.50")
+        for status in committed.values()
+    )
+    await history_for_new_turn(await Interaction.get(previous.id), **context)
+    assert conversation.native_spend == committed
+
+
+@pytest.mark.asyncio
+async def test_timeout_reserve_recovers_after_lost_spend_acknowledgement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pydantic_ai import models
+
+    previous, conversation = await pending(tmp_path)
+    monkeypatch.setattr(models, "infer_model", lambda model: TestModel())
+    policy = TimeoutReservePolicy("action", "test", "default", "20")
+    previous.native_run = {
+        **previous.native_run,
+        "limits": {"max_run_cost_usd": "0.50"},
+        "timeout_reserve_candidate": policy.receipt(),
+    }
+    previous.closed = True
+    await previous.save()
+    real_add = ConversationSpendStore.add_many
+
+    async def lose_acknowledgement(store: ConversationSpendStore, entries: Any) -> None:
+        await real_add(store, entries)
+        raise OSError("Lost acknowledgement after ledger flush")
+
+    arguments = dict(
+        conversation_id=conversation.id,
+        user_id="caller",
+        session_id="session",
+        conversation=conversation,
+        timeout_policy=policy,
+    )
+    with monkeypatch.context() as faults:
+        faults.setattr(ConversationSpendStore, "add_many", lose_acknowledgement)
+        with pytest.raises(ProviderUsageUnreconciled):
+            await history_for_new_turn(previous, **arguments)
+    new_previous = await Interaction.get(previous.id)
+    assert new_previous.native_run["usage_reserve"]["status"] == "prepared"
+    new_conversation = await Conversation.get(conversation.id)
+    reserved_spend = new_conversation.native_spend
+    await history_for_new_turn(
+        new_previous, **{**arguments, "conversation": new_conversation}
+    )
+    assert has_usage_reserve(new_previous)
+    assert new_conversation.native_spend == reserved_spend
 
 
 @pytest.mark.asyncio

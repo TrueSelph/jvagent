@@ -199,6 +199,7 @@ class NativeHarnessAction(InteractAction):
     channel_instructions: dict[str, str] = attribute(default_factory=dict)
     max_run_cost_usd: str = attribute(default="2.00")
     max_conversation_cost_usd: str = attribute(default="20.00")
+    reserve_first_request_timeout: bool = attribute(default=False)
     context_max_tokens: int = attribute(default=32_000)
     context_keep_tokens: int = attribute(default=16_000)
     max_requests: int = attribute(default=20)
@@ -226,6 +227,8 @@ class NativeHarnessAction(InteractAction):
             raise ValueError("planning must be a boolean")
         if type(self.publish_reasoning) is not bool:
             raise ValueError("publish_reasoning must be a boolean")
+        if type(self.reserve_first_request_timeout) is not bool:
+            raise ValueError("reserve_first_request_timeout must be a boolean")
         from jvagent.harness.run_limits import effective_run_limits
 
         effective_run_limits(self, "default")
@@ -475,12 +478,24 @@ class NativeHarnessAction(InteractAction):
             )
 
         step_store = InteractionStepStore(interaction, agent_id=host.id)
+        from jvagent.harness.reconciliation import TimeoutReservePolicy
         from jvagent.harness.recovery import (
             RECOVERY_NOTICE,
             NativeHistoryError,
             history_for_new_turn,
         )
 
+        timeout_policy = (
+            TimeoutReservePolicy(
+                action_id=self.id,
+                model=self.model,
+                channel=caller_channel,
+                conversation_limit=self.max_conversation_cost_usd,
+            )
+            if getattr(self, "reserve_first_request_timeout", False) is True
+            and task_spec is None
+            else None
+        )
         previous = await interaction.get_previous_interaction()
         try:
             prepared_history = await history_for_new_turn(
@@ -489,6 +504,7 @@ class NativeHarnessAction(InteractAction):
                 user_id=visitor.user_id,
                 session_id=visitor.session_id,
                 conversation=conversation,
+                timeout_policy=timeout_policy,
             )
         except NativeHistoryError:
             interaction.native_run = {
@@ -778,6 +794,7 @@ class NativeHarnessAction(InteractAction):
                 )
                 from pydantic_ai.exceptions import (
                     ModelAuthenticationError,
+                    ModelHTTPError,
                     ModelRetry,
                     ToolRetryError,
                     UnexpectedModelBehavior,
@@ -811,6 +828,15 @@ class NativeHarnessAction(InteractAction):
                     interaction.native_run["reason"] = "mutation_outcome_unknown"
                 elif retry_limit:
                     interaction.native_run["reason"] = "retry_limit"
+                elif (
+                    timeout_policy is not None
+                    and isinstance(exc, ModelHTTPError)
+                    and exc.status_code == 408
+                    and not exc.in_stream
+                ):
+                    interaction.native_run["timeout_reserve_candidate"] = (
+                        timeout_policy.receipt()
+                    )
                 await interaction.save()
                 from pydantic_ai_harness.spend import SpendLimitExceeded
 

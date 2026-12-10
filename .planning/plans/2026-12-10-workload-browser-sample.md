@@ -53,6 +53,13 @@ For delegation, select `--group delegation --match-chat-transport` in both apps.
 
 For timeout recovery, select `--group failure-recovery --match-chat-transport`. Run each generated `relay.py` with its loopback port (9132 base, 9133 native) and a private audit path. Pass `OPENAI_BASE_URL=http://127.0.0.1:9133/v1` to the native process. Create an empty audit sibling with the suffix `.arm` immediately before submitting `fault-prompt.txt`. The relay injects a single HTTP 408 and buffers the real provider responses. Restart the owning backend after that turn closes, then submit the measured question in the same session. Export the previous Interaction context as `predecessor`, the before and after audit records as `fault_trace` and `retry_trace`, and the process-replacement observation as `backend_restarted`. See `scripts/setup_conversation_workload.py` and `scripts/report_harness_workload.py`.
 
+For a new native timeout qualification with predeclared budget authority, add
+`--reserve-first-request-timeout` when creating that fixture. Retain the
+predecessor's unknown-use count and inspect the applied reserve after the
+follow-up. The default flag state reproduces the frozen fixture. See the
+[recovery policy](../runbooks/native-harness-migration.md#provider-timeout-recovery)
+and [loopback validation](../reviews/2026-12-10-pr260-harness-integration.md#first-request-timeout-recovery).
+
 For proactive reminders, select `--group proactive --match-chat-transport`. Keep the signed-in conversation subscribed through the due scheduler tick. Export the queued and terminal task records, the exact background Interaction, and the text copied from the unsolicited browser reply. Record the number of matching visible replies as `visible_background_count`. The reporter checks one completed task, one delivery to the same caller and browser, and an aware dispatch timestamp at or after the due time. See `scripts/setup_conversation_workload.py` and `scripts/report_harness_workload.py`.
 
 Run `scripts/report_harness_workload.py` with the manifest, both graph exports and UI observations. An independent reviewer can supply a JSON file with `--review`. Include `reviewer`, `protocol_evidence`, a `transports` object keyed by implementation, and a `verdicts` array. Each verdict binds a boolean success to the implementation, case ID, replicate, Interaction ID and SHA-256 of the persisted response. The reporter requires both implementations' complete adjudications for an optimization comparison and matches successful pairs before comparing latency and tokens. See `scripts/report_harness_workload.py:56`.

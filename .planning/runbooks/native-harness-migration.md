@@ -2,6 +2,28 @@
 
 [Reference Orchestrator cutover and rollback rehearsal](../plans/2026-12-10-reference-harness-cutover.md) records the script policy, model-service settings, retained conversation and remaining release gates.
 
+### Provider timeout recovery
+
+Deployments can set `reserve_first_request_timeout: true` on
+`jvagent/native_harness`. This authorizes the Action to reserve the failed
+turn's admitted run cost ceiling when an out-of-stream provider error reports
+HTTP 408 on its first SDK request. The failure must have a closed Interaction,
+a delivered failure notice, one terminal root execution and no tool calls or
+billed response. The same Action and model must still own the caller's next
+turn in that channel. The setting defaults to false and applies to newly
+recorded failures. See `jvagent/action/native_harness/native_harness_action.py:204`
+and `jvagent/harness/reconciliation.py:19`.
+
+The reserve is an estimate charged to the official run and conversation
+budgets. The original unknown provider attempt and SDK checkpoints stay on the
+failed Interaction. Once the reserve is durable, the caller's next message
+starts a fresh SDK run using the accepted input. Once the prepared intent is
+durable, a retry under the same Action policy can finish settlement. Other
+uncertain usage, mutations and delivery still require operator reconciliation
+through the [native recovery routes](../../jvagent/action/native_harness/endpoints.py).
+See `jvagent/harness/recovery.py:284` and
+`jvagent/harness/reconciliation.py:233`.
+
 This is an offline configuration-candidate tool, not a graph upgrader. The
 [execution plan](../plans/2026-11-04-harness-rebuild-execution.md) still governs
 compatibility, state migration, cutover and engine deletion. Existing released

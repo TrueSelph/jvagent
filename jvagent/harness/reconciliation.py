@@ -1,7 +1,9 @@
-"""Explicit operator reserves for unknown usage; never replay or erase effects."""
+"""Fact-bound budget reserves for unknown provider usage."""
 
 import hashlib
 import json
+import logging
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any
@@ -9,6 +11,71 @@ from typing import Any
 from jvspatial import flush_deferred_entities
 
 RESERVE_VERSION = "native-usage-reserve-v1"
+
+
+@dataclass(frozen=True)
+class TimeoutReservePolicy:
+    """Opt-in Action policy for one terminal first-request HTTP 408."""
+
+    action_id: str
+    model: str
+    channel: str
+    conversation_limit: str
+
+    def receipt(self) -> dict[str, Any]:
+        """Bind the typed provider failure to the Action that admitted it."""
+        return {"action_id": self.action_id, "model": self.model, "http_status": 408}
+
+    async def reserve(
+        self, interaction: Any, conversation: Any, *, records: list[Any], store: Any
+    ) -> bool:
+        """Use the original run ceiling and the existing idempotent reserve path."""
+        run = interaction.native_run
+        if (
+            conversation is None
+            or run.get("timeout_reserve_candidate") != self.receipt()
+            or run.get("status") != "failed"
+            or interaction.channel != self.channel
+            or not interaction.closed
+            or not interaction.has_emitted()
+            or len(records) != 1
+            or interaction.usage.get("unknown_cost_call_count") != 1
+            or interaction.usage.get("model_call_count") != 0
+        ):
+            return False
+        events = await store.list_events(run_id=run["run_id"])
+        if [event.kind for event in events] != [
+            "run_started",
+            "model_request_started",
+            "model_request_failed",
+            "run_failed",
+        ] or events[1].step_index != events[2].step_index:
+            return False
+
+        from pydantic_ai.models import infer_model
+
+        try:
+            run_limit = run["limits"]["max_run_cost_usd"]
+            await reserve_unknown_usage(
+                interaction,
+                conversation,
+                digest=recovery_digest(interaction),
+                usd=Decimal(run_limit),
+                actor=f"action-policy:{self.action_id}",
+                evidence="Persisted first SDK model request returned HTTP 408",
+                reason="Reserve the failed turn's admitted run cost ceiling",
+                model=infer_model(self.model),
+                run_limit=run_limit,
+                conversation_limit=self.conversation_limit,
+            )
+        except Exception as error:
+            # A partial durable write can resume through the same prepared
+            # intent. Keep the fresh turn at the linked recovery notice.
+            logging.getLogger(__name__).warning(
+                "native_timeout_reserve_unconfirmed: %s", type(error).__name__
+            )
+            return False
+        return True
 
 
 def recovery_digest(interaction: Any) -> str:
@@ -78,7 +145,11 @@ async def reserve_unknown_usage(
     from pydantic_ai.usage import RunUsage
     from pydantic_ai_harness.spend import SpendEntry, SpendLimits
 
-    from jvagent.harness.recovery import NativeHistoryError, history_for_new_turn
+    from jvagent.harness.recovery import (
+        NativeHistoryError,
+        ProviderUsageUnreconciled,
+        history_for_new_turn,
+    )
     from jvagent.harness.spend_store import ConversationSpendStore, native_budgets
 
     if (
@@ -122,22 +193,22 @@ async def reserve_unknown_usage(
             raise ValueError(
                 "Delivered execution has no eligible unknown service usage"
             )
+    except ProviderUsageUnreconciled:
+        pass
     except NativeHistoryError as error:
-        if str(error) != "Previous provider usage requires reconciliation":
-            from jvagent.harness.accounting import project_native_usage
-            from jvagent.harness.effect_recovery import inspect_effect_recovery
+        from jvagent.harness.accounting import project_native_usage
+        from jvagent.harness.effect_recovery import inspect_effect_recovery
 
-            try:
-                # Reserve authority never grants effect replay/continuation. The
-                # separate effect approval must reverify the resource afterward.
-                await inspect_effect_recovery(interaction, conversation)
-            except (ValueError, TypeError, KeyError, ArithmeticError):
-                raise ValueError(
-                    "Execution/effects are not eligible for a usage reserve"
-                ) from error
-            effect_projection = await project_native_usage(
-                interaction, run_id=interaction.native_run["run_id"], model="unknown"
-            )
+        try:
+            # Separate effect approval must reverify the resource.
+            await inspect_effect_recovery(interaction, conversation)
+        except (ValueError, TypeError, KeyError, ArithmeticError):
+            raise ValueError(
+                "Execution/effects are not eligible for a usage reserve"
+            ) from error
+        effect_projection = await project_native_usage(
+            interaction, run_id=interaction.native_run["run_id"], model="unknown"
+        )
     approval_digest = prior.get("approval_digest", digest) if prior else digest
     if effect_projection is not None:
         if not effect_projection.usage.get("unknown_cost_call_count"):
