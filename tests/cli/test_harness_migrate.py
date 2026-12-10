@@ -1723,3 +1723,29 @@ def test_migrate_independent_suggestions(app: Path, case: str) -> None:
         assert candidate is None and any(
             "jvagent/suggestions" in r for r in report["blockers"]
         )
+
+
+@pytest.mark.parametrize(
+    "overrides", [{}, {"weight": -150}, {"run_in_background": True}]
+)
+def test_reference_page_context_model_service_review(
+    app: Path, overrides: dict[str, Any]
+) -> None:
+    document = yaml.safe_load(source(app).read_text())
+    page = {"action": "jvagent/page_context", "context": {"enabled": True, **overrides}}
+    document["actions"] = [
+        a for a in document["actions"] if a["action"] != "demo/modular_tool"
+    ]
+    document["actions"].extend([page, {"action": "jvagent/litellm_lm"}])
+    source(app).write_text(yaml.safe_dump(document))
+    report, candidate = plan_harness_migration(app, "demo/bot", skill="answer")
+    assert (
+        "jvagent/page_context"
+        not in report["model_service_review"]["unreviewed_actions"]
+    )
+    if overrides:
+        assert candidate is None
+        assert any("Page context" in message for message in report["blockers"])
+    else:
+        assert not report["blockers"]
+        assert page in candidate["actions"]

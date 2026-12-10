@@ -248,3 +248,18 @@ def test_empty_host_policy_refuses_upload_without_widening_from_client_data() ->
         native_user_prompt("read", data, allowed_media_types=["image/png"])[2],
         BinaryContent,
     )
+
+
+def test_context_parts_come_from_the_visited_action_and_preserve_files() -> None:
+    context = ["Visitor-reported page context: Pricing."]
+    data = {"page_context": {"title": "unvisited"}, "_native_user_context": ["spoof"]}
+    assert native_user_prompt("hello", data) == "hello"
+    assert native_user_prompt("hello", data, user_context=context) == [
+        "hello",
+        *context,
+    ]
+    parts = native_user_prompt(
+        "read", {**data, "image_urls": [attachment()]}, user_context=context
+    )
+    assert parts[:2] == ["read", *context]
+    assert isinstance(parts[-1], BinaryContent)

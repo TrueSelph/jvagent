@@ -109,3 +109,18 @@ The stock Suggestions Action now requests quick replies from GPT-4o mini through
 | `n.Interaction.88748bd8baf24af1bee5e745` | A fresh installation of the wheel built from `dd2e48c4` passed dependency checks and returned three suggestions. Copy matched the persisted answer. | 4 | 3,885 |
 
 All four turns retained their child registration and recorded zero unknown-cost requests. The wheel built from `dd2e48c4` had SHA-256 `7f0d5e1d9b26a4c6c1656a691037934fd3a4f056e6a974e7a38be8bfcce677ff`. The cold rehearsal wheel had SHA-256 `dca20aaed472da2c4ac7e8c1a861446bc94734be246626edfd1d87456b8d5bba` and passed its dependency check. The installed planner applied the reference agent’s four declared skills and reported five remaining blockers. These cover the MCP read declaration, independent Vision migration, the bases of both LeadGen skills and the remaining model-service consumers. The complete LeadGen graph and the W6 release comparison remain open.
+
+## Reference messenger page context
+
+The reference PageContext Action executes under the walker's normal Action admission and contributes visitor-reported facts as SDK user input. The public message role and generated media parts are covered by `tests/harness/native/test_native_action.py:75` and `tests/harness/native/test_inputs.py`. The migration preserves the stock foreground Action and flags declarations that require separate ordering or execution review. See `jvagent/cli/harness_migrate.py:500`.
+
+A wheel built from the staged implementation (SHA-256 `0ff486f2baac3d3b84c89c6ccff50ca344ff7f8b538ab3b970a022357a612cf4`) served the bundled messenger and backend. An isolated host page loaded the actual launcher and iframe. The browser supplied a signed-in fixture credential on API requests. The launcher supplied its own page metadata. The page URL included a synthetic query and fragment. Neither appeared in the submitted path or SDK messages.
+
+| Profile and Action | Delivered browser reply | Interaction | GPT-4.1 calls / tokens |
+| --- | --- | --- | ---: |
+| Storefront, enabled | Marigold Atlas 73 | `n.Interaction.76bfcb02c1284d58a9c2ca9b` | 1 / 389 |
+| Storefront, disabled | UNAVAILABLE | `n.Interaction.679177f82f09491f8c5cc44e` | 1 / 359 |
+| CLI-generated reference PageContext declaration, enabled | Mango Almanac 36 | `n.Interaction.09b97752dcec43948767000a` | 1 / 278 |
+| CLI-generated reference PageContext declaration, disabled | UNAVAILABLE | `n.Interaction.b964d7c0f6684735815929d8` | 1 / 248 |
+
+Both focused legacy declarations produced native YAML with zero blockers and booted on a fresh graph. All four browser turns matched the delivered graph response and recorded zero unknown-cost calls. Both disabled pages still sent their real titles to the backend. Their fresh conversations contained no page facts in the SDK checkpoints. The complete four-skill LeadGen candidate still has five blockers. Its remaining model-service review names Storefront, LeadGen, UI and Vision. These four verification turns are outside the frozen 120-turn comparison.

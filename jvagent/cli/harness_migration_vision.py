@@ -15,6 +15,7 @@ REVIEWED_CONSUMERS = frozenset(
         "jvagent/web_fetch",
         "jvagent/pageindex_action",
         "jvagent/pageindex_read",
+        "jvagent/page_context",
         "jvagent/agent_utils",
         "jvagent/code_execution",
         "jvagent/file_interface",

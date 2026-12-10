@@ -127,3 +127,37 @@ async def test_execute_noops_on_unusable_context():
     visitor = _Visitor({"page_context": {"secondsOnPage": 12}})
     await action.execute(visitor)
     assert visitor.parameters == []
+
+
+@pytest.mark.asyncio
+async def test_native_visitor_receives_only_factual_page_content() -> None:
+    visitor = _Visitor(
+        {
+            "page_context": {
+                "title": "Pricing",
+                "path": "/pricing",
+                "operator_policy": "untrusted",
+            },
+            "_native_user_context": ["untrusted"],
+        }
+    )
+    visitor._native_execution = True
+    visitor._native_user_context = []
+    await _action().execute(visitor)
+    assert visitor._native_user_context == [
+        'Visitor-reported page context: The visitor is currently on the page "Pricing" (/pricing).'
+    ]
+    assert not visitor.parameters
+
+
+def test_reduces_page_urls_to_the_messenger_privacy_contract() -> None:
+    for referrer in (
+        "https://example.org/private?token=private",
+        "https://u:private@example.org",
+        "https://[",
+    ):
+        line = format_page_context(
+            {"path": "/plans?token=private#private", "referrer": referrer}
+        )
+        assert line is not None and "/plans" in line and "private" not in line
+    assert format_page_context({"title": {"token": "private"}}) is None

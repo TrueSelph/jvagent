@@ -173,12 +173,7 @@ reports where the visitor actually is, and the app forwards it on each turn as
 **Privacy:** query strings and hashes are deliberately dropped — they routinely
 carry emails, tokens and order ids — and the referrer is reduced to its origin.
 
-`visitor.data` is never surfaced to the model on its own, so the core
-[`jvagent/page_context`](../jvagent/action/page_context/) action renders this as
-one factual line and contributes it as an **orchestration-scoped** parameter.
-That scope matters: response-scoped parameters shape the responder, and the
-Orchestrator's literal `reply` path can skip that compose entirely, so the model
-would never see them while reasoning. Enable it on the agent:
+The enabled `jvagent/page_context` Action renders one factual line when it visits the interaction. On native turns the SDK receives this line as user content alongside the utterance and any admitted attachments. On legacy turns the Action contributes an orchestration-scoped parameter. A disabled Action contributes no page facts for the current turn. Earlier turns follow the conversation’s history policy. See `jvagent/action/page_context/page_context_interact_action.py:112` and `jvagent/action/native_harness/native_harness_action.py:424`.
 
 ```yaml
 - action: jvagent/page_context

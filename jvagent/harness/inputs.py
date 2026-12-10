@@ -2,6 +2,7 @@
 
 import base64
 import binascii
+from collections.abc import Sequence
 from typing import Any
 
 from jvagent.action.interact.utils.uploads import (
@@ -59,14 +60,18 @@ def validate_input_media_types(value: Any) -> frozenset[str]:
 
 
 def native_user_prompt(
-    utterance: str, data: Any, *, allowed_media_types: Any = INPUT_MEDIA_TYPES
+    utterance: str,
+    data: Any,
+    *,
+    allowed_media_types: Any = INPUT_MEDIA_TYPES,
+    user_context: Sequence[str] = (),
 ) -> str | list[Any]:
     """Preserve each admitted file; never fetch, interpret or silently truncate."""
     from pydantic_ai.messages import BinaryContent, TextContent
 
     allowed = validate_input_media_types(allowed_media_types)
     if not isinstance(data, dict):
-        return utterance
+        data = {}
     entries: list[Any] = []
     for key in DEFAULT_UPLOAD_KEYS:
         value = data.get(key)
@@ -76,8 +81,8 @@ def native_user_prompt(
             raise NativeInputError(INPUT_NOTICE)
         entries.extend(value)
     if not entries:
-        return utterance
-    result: list[Any] = [utterance]
+        return [utterance, *user_context] if user_context else utterance
+    result: list[Any] = [utterance, *user_context]
     total = 0
     for entry in entries:
         if not isinstance(entry, dict) or entry.get("url"):

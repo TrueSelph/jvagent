@@ -82,6 +82,9 @@ async def test_native_receipt_precedes_delivery(
             for part in messages[-1].parts
             if isinstance(part, UserPromptPart)
         )
+        if profile:
+            assert content[:2] == ["hello", "Visitor-reported page context: Pricing."]
+            content = [content[0], *content[2:]] if attached else content[0]
         if attached:
             assert content[0] == "hello"
             assert content[1] == "Attached file: sample.png"
@@ -303,6 +306,9 @@ async def test_native_receipt_precedes_delivery(
         channel="web",
         correlation_id="corr-server-owned",
         _host_system_context="Trusted host policy",
+        _native_user_context=(
+            ["Visitor-reported page context: Pricing."] if profile else []
+        ),
     )
     if delivered == "protocol_error":
         await NativeHarnessAction.execute(facade, visitor)

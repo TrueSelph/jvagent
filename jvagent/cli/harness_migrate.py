@@ -37,6 +37,7 @@ _REVIEWED_CONSUMERS = {
     "jvagent/mcp",
     "jvagent/task_monitor",
     "jvagent/interview",
+    "jvagent/page_context",
     "jvagent/access_control",
     "jvagent/access_control_action",
     "jvagent/web_fetch",
@@ -496,6 +497,36 @@ def _retire_skill_hub(actions: list[dict[str, Any]], report: dict[str, Any]) -> 
     )
 
 
+def _review_page_context(
+    actions: list[dict[str, Any]], owner: dict[str, Any], report: dict[str, Any]
+) -> None:
+    """Qualify foreground visitor facts and preserve the Action declaration."""
+    page_actions = [a for a in actions if a["action"] == "jvagent/page_context"]
+    if not page_actions:
+        return
+    config = page_actions[0].get("context", {})
+    owner_weight = owner.get("weight", -200)
+    if (
+        len(page_actions) != 1
+        or set(page_actions[0]) - {"action", "context"}
+        or not isinstance(config, dict)
+        or set(config) - {"enabled", "weight", "run_in_background", "always_execute"}
+        or type(config.get("enabled", True)) is not bool
+        or config.get("run_in_background", False) is not False
+        or config.get("always_execute", True) is not True
+        or type(config.get("weight", -250)) is not int
+        or type(owner_weight) is not int
+        or config.get("weight", -250) >= owner_weight
+    ):
+        report["blockers"].append(
+            "Page context requires a reviewed foreground declaration before the execution owner"
+        )
+    else:
+        report["mappings"][
+            "jvagent/page_context"
+        ] = "Preserved ordered Action contributes visitor-reported facts as SDK user content"
+
+
 def _migrate_intro(
     actions: list[dict[str, Any]], owner: dict[str, Any], report: dict[str, Any]
 ) -> str | None:
@@ -877,6 +908,7 @@ def plan_harness_migration(
     intro = _migrate_intro(actions, context, report)
     _migrate_pageindex_profile(actions, pageindex_model, report)
     _retire_controls(context, report, mode, actions)
+    _review_page_context(actions, context, report)
     retire_vision = migrate_vision(context, actions, report)
     tier = context.get("tool_tier", "standard")
     clock_actions = [a for a in actions if a["action"] == "jvagent/agent_utils"]

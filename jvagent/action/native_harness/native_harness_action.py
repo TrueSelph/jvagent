@@ -425,6 +425,7 @@ class NativeHarnessAction(InteractAction):
             getattr(visitor, "utterance", ""),
             getattr(visitor, "data", None),
             allowed_media_types=getattr(self, "input_media_types", []),
+            user_context=getattr(visitor, "_native_user_context", ()),
         )
         if task_spec is not None:
             from jvagent.harness.skill_assets import project_skill

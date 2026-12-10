@@ -86,6 +86,7 @@ class InteractWalker(Walker):
     # Walker state
     _host_system_context: Optional[str] = PrivateAttr(default=None)
     _native_execution: bool = PrivateAttr(default=False)
+    _native_user_context: List[str] = PrivateAttr(default_factory=list)
     _native_suggestion_turn: Any = PrivateAttr(default=None)
     _native_task_dispatch: Any = PrivateAttr(default=None)
     _public_identity: Any = PrivateAttr(default=None)
@@ -365,6 +366,7 @@ class InteractWalker(Walker):
 
         from jvagent.core.execution_owner import uses_native_harness
 
+        self._native_user_context.clear()
         self._native_execution = await uses_native_harness(here)
         if self._native_execution:
             from jvagent.core.execution_owner import require_native_local_ownership

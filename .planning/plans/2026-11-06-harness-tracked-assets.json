@@ -1480,7 +1480,7 @@
         "name": "jvagent/native_harness",
         "archetype": "NativeHarnessAction",
         "tracked_directory_files": 4,
-        "tracked_directory_digest": "sha256:d8d6729e102af84714e5320eb6fb382e4319d3a318903d7e08b978e5ab8b8203"
+        "tracked_directory_digest": "sha256:4a1dd430716f32062052070b0e357261a75350fa1d427114d00f18ed67f64d2f"
       },
       {
         "path": "jvagent/action/orchestrator/info.yaml",
@@ -1494,11 +1494,11 @@
       {
         "path": "jvagent/action/page_context/info.yaml",
         "scope": "package",
-        "sha256": "sha256:37b2dd10dba6e509d9bca1d904ec97954e9147255632067727362ba78cd7af4d",
+        "sha256": "sha256:46b91e6029d0387a409b0c368d286064480fed059afb599999388f482ee561ea",
         "name": "jvagent/page_context",
         "archetype": "PageContextInteractAction",
         "tracked_directory_files": 2,
-        "tracked_directory_digest": "sha256:43f407ae06a89339a51ce55ee7d30b2e65ad5cc4f6351b111ac000f8adf3bcc9"
+        "tracked_directory_digest": "sha256:331bc1f2c4f0a191e603c7d74f2a8225ef41d64bf847aff84ec42c9b12ca3ed9"
       },
       {
         "path": "jvagent/action/pageindex/pageindex_action/info.yaml",
