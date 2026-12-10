@@ -11,6 +11,7 @@ import asyncio
 import builtins
 import sys
 import types
+from contextlib import nullcontext
 from typing import Awaitable, Callable
 
 import pytest
@@ -128,18 +129,41 @@ async def test_heartbeat_cancels_owner_when_backend_proves_lease_lost():
         await owner
 
 
-async def test_heartbeat_cancels_owner_before_unrenewed_lease_expires():
-    async def renew():
+async def test_heartbeat_cancels_owner_at_renewal_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = 0.0
+    sleeps: list[float] = []
+    cancellations: list[float] = []
+
+    async def sleep(delay: float) -> None:
+        nonlocal now
+        now += delay + (0.03 if not sleeps else 0.0)
+        sleeps.append(delay)
+
+    async def renew() -> bool:
         raise ConnectionError("temporary backend outage")
 
-    started = asyncio.get_running_loop().time()
-    # Keep a meaningful absolute scheduling margin before expiry. Very short
-    # synthetic leases can be overtaken by ordinary full-suite event-loop load.
-    owner = asyncio.create_task(_run_owner_with_heartbeat(renew, ttl=0.6, interval=0.1))
-    with pytest.raises(asyncio.CancelledError):
-        await owner
+    monkeypatch.setattr(
+        dcl,
+        "asyncio",
+        types.SimpleNamespace(
+            get_running_loop=lambda: types.SimpleNamespace(time=lambda: now),
+            sleep=sleep,
+            timeout=lambda _: nullcontext(),
+            timeout_at=lambda _: nullcontext(),
+            CancelledError=asyncio.CancelledError,
+        ),
+    )
+    owner = types.SimpleNamespace(
+        done=lambda: False, cancel=lambda _: cancellations.append(now)
+    )
+    await dcl._run_lease_heartbeat(
+        renew, interval=0.1, conversation_id="c", ttl=0.6, owner_task=owner
+    )
 
-    assert asyncio.get_running_loop().time() - started < 0.6
+    assert sleeps == pytest.approx([0.1, 0.1, 0.1, 0.1, 0.07])
+    assert cancellations == pytest.approx([0.5])
 
 
 async def test_heartbeat_bounds_a_stalled_renewal_by_lease_deadline():

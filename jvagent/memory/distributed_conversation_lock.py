@@ -120,30 +120,30 @@ async def _run_lease_heartbeat(
     renewal API has no return value. Transient failures are retried, but only
     until the last confirmed lease renewal approaches expiry.
     """
-    last_success = asyncio.get_running_loop().time()
+    loop = asyncio.get_running_loop()
+    renew_by = loop.time() + ttl - interval if ttl is not None else None
     while True:
-        await asyncio.sleep(interval)
+        delay = interval
+        if renew_by is not None:
+            delay = min(interval, max(0.0, renew_by - loop.time()))
+        await asyncio.sleep(delay)
         try:
-            remaining = None
-            if ttl is not None:
-                remaining = (
-                    ttl - interval - (asyncio.get_running_loop().time() - last_success)
-                )
-                if remaining <= 0:
-                    raise TimeoutError("lease renewal safety deadline reached")
-            if remaining is None:
+            if renew_by is None:
                 renewed = await renew()
             else:
+                if loop.time() >= renew_by:
+                    raise TimeoutError("lease renewal safety deadline reached")
                 # Keep renewal in this task: wait_for can lose cancellation
                 # racing a completed child result on supported Python 3.11.
-                async with asyncio.timeout(remaining):
+                async with asyncio.timeout_at(renew_by):
                     renewed = await renew()
             if renewed is False:
                 logger.error("distributed lease lost for %s", conversation_id)
                 if owner_task is not None and not owner_task.done():
                     owner_task.cancel("conversation lock lease lost")
                 return
-            last_success = asyncio.get_running_loop().time()
+            if ttl is not None:
+                renew_by = loop.time() + ttl - interval
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -152,9 +152,7 @@ async def _run_lease_heartbeat(
                 conversation_id,
                 type(exc).__name__,
             )
-            if ttl is not None and asyncio.get_running_loop().time() - last_success >= (
-                ttl - interval
-            ):
+            if renew_by is not None and loop.time() >= renew_by:
                 logger.error(
                     "distributed lease renewal deadline exceeded for %s",
                     conversation_id,
