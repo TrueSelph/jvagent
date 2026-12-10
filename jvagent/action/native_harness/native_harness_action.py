@@ -12,6 +12,11 @@ from jvspatial import flush_deferred_entities
 from jvspatial.core.annotations import attribute
 
 from jvagent.action.interact.base import InteractAction
+from jvagent.action.response.components import (
+    UI_TOOL_NAME,
+    PreparedUiTool,
+    final_components,
+)
 from jvagent.harness.inputs import (
     INPUT_NOTICE,
     SUPPRESSED_NOTICE,
@@ -65,7 +70,8 @@ async def publish_native_event(
         segment_id = part.tool_call_id
         if isinstance(event, FunctionToolCallEvent):
             phase = "tool_call"
-            metadata["tool_args"] = part.args_as_dict()
+            if part.tool_name != UI_TOOL_NAME:
+                metadata["tool_args"] = part.args_as_dict()
             content = part.tool_name
         else:
             phase = "tool_result"
@@ -311,8 +317,20 @@ class NativeHarnessAction(InteractAction):
         toolsets: list[Any] = []
         action_skill_bases: dict[str, Path] = {}
         script_sandbox = None
+        ui_limit = 0
         for action in actions:
             if isinstance(action, InteractAction):
+                presentation_provider = getattr(
+                    action, "get_native_presentation_tool", None
+                )
+                if presentation_provider is not None:
+                    presentation = await presentation_provider()
+                    if ui_limit or not isinstance(presentation, PreparedUiTool):
+                        raise ValueError(
+                            "Configure one qualified native presentation Action"
+                        )
+                    tools.append(presentation)
+                    ui_limit = presentation.limit
                 continue
             script_provider = getattr(action, "get_native_script_sandbox", None)
             if script_provider is not None:
@@ -659,9 +677,9 @@ class NativeHarnessAction(InteractAction):
                 },
                 "output": result.output,
             }
+            new_messages = result.new_messages()
             response_models = [
-                getattr(message, "model_name", None)
-                for message in result.new_messages()
+                getattr(message, "model_name", None) for message in new_messages
             ]
             response_model = next(
                 (
@@ -671,13 +689,20 @@ class NativeHarnessAction(InteractAction):
                 ),
                 self.model,
             )
+            published_metadata = delivery_metadata(visitor, interaction, response_model)
+            if ui_limit:
+                components = final_components(
+                    new_messages, interaction=interaction, limit=ui_limit
+                )
+                if components:
+                    published_metadata["ui"] = components
             # This is an egress receipt, not a second SDK execution journal.
             # Store only routing/observability; governed text remains response.
             interaction.native_run["delivery"] = {
                 "version": 1,
                 "message_id": f"o.ResponseMessage.{run_id}",
                 "channel": getattr(visitor, "channel", "default") or "default",
-                "metadata": delivery_metadata(visitor, interaction, response_model),
+                "metadata": published_metadata,
             }
             await interaction.save()
             await flush_deferred_entities(interaction, strict=True)
@@ -685,7 +710,7 @@ class NativeHarnessAction(InteractAction):
                 result.output,
                 visitor=visitor,
                 message_id=f"o.ResponseMessage.{run_id}",
-                metadata=delivery_metadata(visitor, interaction, response_model),
+                metadata=published_metadata,
             ):
                 raise RuntimeError("Native response delivery is unconfirmed")
             interaction.native_run = {**interaction.native_run, "status": "delivered"}

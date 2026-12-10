@@ -161,7 +161,7 @@ A paired run on the frozen UI now measures three turns per implementation. The r
 
 The shipped four-skill reference now produces a zero-blocker native candidate. The reference declaration pins the 4,096-token ceiling, grants named caller capture and retrieval, and uses the bundled filesystem destination as a storage connector. Existing deployments with model-facing MCP filesystem tools still require explicit review. The planner recognizes the exact reviewed app-local Storefront sources without importing the plugin. Changed files and ambiguous package declarations return to model-service review. The primary SDK run accepts image input after the independent Vision Action retires. See `examples/jvagent_app/agents/jvagent/leadgen_agent/agent.yaml:21`, `jvagent/cli/harness_migration_consumers.py:30` and `jvagent/cli/harness_migration_vision.py:41`.
 
-An installed wheel generated and booted the candidate from the shipped reference configuration in a fresh disposable graph. Three signed-in jvchat turns produced matching browser and graph responses. The compound turn used Storefront search and FAQ, captured the submitted lead and emitted Suggestions. A second turn used the other stock LeadGen skill and verified its project description in the caller's file. A third attached a browser-generated PNG. GPT-4.1 returned the correct yellow background and LIME-82 text. The SDK snapshot decoded to the exact submitted PNG. All three turns recorded zero unknown-cost calls. The tests covered the default browser channel and local storage. Optional UI card migration and live channels remain separate acceptance checks.
+An installed wheel generated and booted the candidate from the shipped reference configuration in a fresh disposable graph. Three signed-in jvchat turns produced matching browser and graph responses. The compound turn used Storefront search and FAQ, captured the submitted lead and emitted Suggestions. A second turn used the other stock LeadGen skill and verified its project description in the caller's file. A third attached a browser-generated PNG. GPT-4.1 returned the correct yellow background and LIME-82 text. The SDK snapshot decoded to the exact submitted PNG. All three turns recorded zero unknown-cost calls. The tests covered the default browser channel and local storage. The optional [messenger presentation profile](#native-messenger-cards-and-choices) was exercised separately. Live channels remain separate acceptance checks.
 
 A second disposable graph first ran the legacy declaration and captured a lead through the browser. The planner-generated declaration then replaced the execution owner on a copy using source sync, with a separate database and file snapshot retained. Merge sync had preserved the old capture and Suggestions Action settings. Source sync preserved the existing lead row and file. The administrator's history inspection refused the older write-bearing interaction with HTTP 422, so a fresh conversation exercised the durable lead profile independently of transcript import. See `jvagent/action/actions.py:255` and [published-text import](../runbooks/native-harness-migration.md#administrator-approved-published-text-import).
 
@@ -183,3 +183,27 @@ A separate browser write exposed two problems. The older serializer dropped the 
 The new wheel duplicated the receipt inside the LeadGen payload during a signed-in jvchat write (`n.Interaction.f3e8a61e4fdf4ce6809bd7c5`). The graph and caller file contained the same public profile. The internal receipt stayed out of the file. After stopping the native writer, a fresh copy used the old wheel (`43cbc885`, MCP 1.30.0) with the restored legacy owner and the copied caller files at `.files`. A legacy browser write (`n.Interaction.bf0091ca5da74517ae657b82`) updated the graph and that same caller file. The old serializer removed the top-level field and preserved the identical nested receipt. Browser Copy matched the persisted response for both turns. The candidate wheel SHA-256 is `4de5eb966f5088f1ebc0dcfaa519952d6fb86d8f87b15fc0872a738455ac127c`.
 
 Re-upgrading the aligned copy to the native owner returned the legacy-written description (`n.Interaction.06294dcfb4eb4ed5885b9928`). Browser Copy matched, and the profile row and caller file were byte-identical before and after the read. The recovery regression verifies a matching nested-only receipt, rejects conflicting copies, and rejects verification after the underlying value changes. This qualifies the stock local profile with shared storage and newly mirrored receipts. Preexisting top-level-only receipts, deployed storage, multiple workers and outstanding effects require separate reconciliation. See `jvagent/action/leadgen/store.py:109`, `jvagent/action/leadgen/native_capture.py:215` and `tests/harness/native/test_leadgen_status.py:247`.
+
+
+## Native messenger cards and choices
+
+An explicitly installed `render-ui` skill, enabled UiAction and named caller
+permission prepared the existing messenger component payload in the official SDK
+tool return. The completing SDK run published it with the normal reply and
+stable response ID. The card and choices used the default-channel embedded
+messenger and signed-in test fixture. The final plain-text summary was preserved.
+See `jvagent/action/ui/ui_action.py` and
+`jvagent/action/native_harness/native_harness_action.py:686`.
+
+Two displayed choice buttons matched the saved delivery metadata
+(`n.Interaction.bfc040ee98834b29ad60306a`). Clicking White Oak submitted its exact
+configured value and created one follow-up in the same conversation
+(`n.Interaction.871b20a61aa944a7980c3b4b`). A separate turn rendered the Cedar Desk
+card and stored the Price field (`n.Interaction.d0f31fe08a9a4f849693fcd0`). Both
+turns used GPT-4.1, the frozen messenger bundle and wheel SHA-256
+`c6c36d4e40f76dbb42faaa9ae0fb4d2c1aebaf5eda4dfb3c0c25c394dd2a92b6`. Retained-reply tests verify
+the completed native metadata projection and exclude it on other channels.
+Invalid or policy-rejected cards are withheld. See
+`jvagent/action/response/components.py`,
+`tests/action/ui/test_native_presentation.py` and
+`tests/harness/native/test_reply_replay.py`.

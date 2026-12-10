@@ -9,6 +9,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Mapping, Sequence
 
+from jvagent.action.response.components import PreparedUiTool
 from jvagent.harness.completion_tool import (
     NativeCompletionTool,
     completion_arguments,
@@ -133,7 +134,7 @@ def build_native_agent(
                 min(timeout, tool_timeout) if timeout is not None else tool_timeout
             )
 
-        async def invoke(ctx: RunContext[Any], /, **arguments: Any) -> str:
+        async def invoke(ctx: RunContext[Any], /, **arguments: Any) -> Any:
             if isinstance(original, NativeMutationTool) and not allow_mutations:
                 raise MutationAccessDenied("Recovery continuation is read-only")
             reject_model_authority_fields(arguments)
@@ -196,6 +197,10 @@ def build_native_agent(
                 raise ModelRetry(result.content)
             if policy is not None and catalog.requires_output_contract():
                 return await policy.observe(original.name, arguments, result)
+            if isinstance(original, PreparedUiTool):
+                return original.sdk_result(
+                    result, run_id=ctx.run_id, call_id=ctx.tool_call_id
+                )
             return str(result.content)
 
         from jvagent.harness.tool_schema import (

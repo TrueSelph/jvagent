@@ -89,6 +89,33 @@ async def test_replay_has_stable_ids_governed_text_trace_and_usage() -> None:
 
 
 @pytest.mark.asyncio
+async def test_replay_projects_only_validated_messenger_components() -> None:
+    conversation, row = await fixture()
+    choice = {
+        "v": 1,
+        "component": "choices",
+        "id": "ui_" + "a" * 24,
+        "props": {"options": [{"label": "Oak"}]},
+        "fallback": "Choose Oak.",
+    }
+    row.native_run["delivery"]["metadata"]["ui"] = [
+        {**choice, "internal_only": "do not disclose"},
+        {**choice, "id": "other", "fallback": "malformed"},
+    ]
+    frames = [
+        frame
+        async for frame in replay_completed_replies(conversation, user_id="caller")
+    ]
+    assert frames[-1]["metadata"]["ui"] == [choice]
+    row.native_run["delivery"]["channel"] = "whatsapp"
+    frames = [
+        frame
+        async for frame in replay_completed_replies(conversation, user_id="caller")
+    ]
+    assert "ui" not in frames[-1]["metadata"]
+
+
+@pytest.mark.asyncio
 async def test_invalid_import_does_not_hide_completed_native_replies() -> None:
     conversation, _ = await fixture()
     conversation.native_history_import = {"status": "applied", "messages": "private"}

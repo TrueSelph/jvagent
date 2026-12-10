@@ -134,6 +134,18 @@ async def replay_completed_replies(
                 "timestamp": trace.get("started_at"),
                 "metadata": {"native_replay": True},
             }
+        ui = metadata.get("ui")
+        components = []
+        if delivery.get("channel") == "default" and isinstance(ui, list):
+            from jvagent.action.response.components import validated_component
+            from jvagent.action.response.policy import egress_parameters
+
+            rules = egress_parameters(interaction)
+            components = [
+                component
+                for stored in ui
+                if (component := validated_component(stored, rules)) is not None
+            ]
         yield {
             **common,
             "id": delivery["message_id"],
@@ -154,6 +166,7 @@ async def replay_completed_replies(
                 ),
                 "is_proactive": metadata.get("is_proactive") is True,
                 "observability": metadata.get("observability", {}),
+                **({"ui": components} if components else {}),
                 "replay_window": {
                     "interactions": REPLAY_INTERACTIONS,
                     "trace_entries": REPLAY_TRACE_ENTRIES,

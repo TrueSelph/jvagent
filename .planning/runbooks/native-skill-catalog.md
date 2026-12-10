@@ -92,3 +92,20 @@ the reference app's public lookup skill is `web-lookup`. Existing underscore
 IDs and paths need explicit declaration updates; no automatic alias or runtime
 rewriting is installed. Copied/custom skill assets remain unchanged. See the
 [asset migration and browser evidence](../plans/2026-11-05-native-skill-assets.md).
+
+
+## Optional messenger components
+
+Enable `jvagent/ui`, grant the caller the named `ui__render` permission, and
+include a reviewed skill with a Pydantic-compatible name such as `render-ui`.
+Declare `UiAction` in `requires-actions` and `ui__render` in `allowed-tools`
+and `requires-tools`. Use the existing card or choices properties. Keep a concise
+summary in the final reply for clients without a component renderer. Source
+`jvagent/action/response/components.py`.
+
+The tool prepares a component in the official SDK. The completing run attaches
+authorized components to its ordinary web response and delivery receipt.
+Rejected proposals and failed runs produce no component. Completed replay uses
+the same stable component IDs and checks the response policy. Source
+`jvagent/action/native_harness/native_harness_action.py:688` and
+`jvagent/action/response/native_replay.py:131`.
