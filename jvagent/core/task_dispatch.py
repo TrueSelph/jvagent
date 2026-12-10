@@ -104,6 +104,18 @@ def task_skill_directory(default: Path, spec: ProactiveTaskSpec) -> Path:
     return selected
 
 
+def configured_task_skill(
+    primary: Path | None, catalog: list[Path], spec: ProactiveTaskSpec
+) -> Path:
+    """Resolve one task skill from the same declaration used by the normal run."""
+    if primary is not None:
+        return task_skill_directory(primary, spec)
+    matches = [path for path in catalog if path.name == spec.skill]
+    if len(matches) != 1:
+        raise ValueError("Catalog tasks require one explicitly configured skill")
+    return matches[0]
+
+
 def task_prompt(spec: ProactiveTaskSpec) -> str:
     if not isinstance(spec.directive, str) or not isinstance(spec.context, str):
         raise ValueError("Native task objective and context must be text")

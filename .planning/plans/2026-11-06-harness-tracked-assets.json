@@ -1505,7 +1505,7 @@
         "name": "jvagent/native_harness",
         "archetype": "NativeHarnessAction",
         "tracked_directory_files": 4,
-        "tracked_directory_digest": "sha256:4a1dd430716f32062052070b0e357261a75350fa1d427114d00f18ed67f64d2f"
+        "tracked_directory_digest": "sha256:2591b7636712f745e7c843f69ae7b5da7c7536c80baa5b139f1f7b8defae5638"
       },
       {
         "path": "jvagent/action/orchestrator/info.yaml",
@@ -1621,8 +1621,8 @@
         "sha256": "sha256:af2230230c6c7fb310393597d6f00a27bd4507269485839ec3405d39e20a86fd",
         "name": "jvagent/task_monitor",
         "archetype": "TaskMonitor",
-        "tracked_directory_files": 4,
-        "tracked_directory_digest": "sha256:28c710e58be626f0d69dc5b74fd9fb81a9f5e892fb1c31db56001dbf22212378"
+        "tracked_directory_files": 5,
+        "tracked_directory_digest": "sha256:8c97665548d7c658cb59c1ec20b9188f74829c04ee2989f244d6808369628677"
       },
       {
         "path": "jvagent/action/task_trigger_interact_action/info.yaml",

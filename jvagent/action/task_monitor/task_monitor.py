@@ -6,6 +6,7 @@ import asyncio
 import logging
 import uuid
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Optional
 
 from jvspatial.core.annotations import attribute
@@ -20,6 +21,7 @@ from jvagent.memory.conversation import Conversation
 from jvagent.memory.task_eligibility import pick_next_proactive_task
 from jvagent.memory.task_proactive import PROACTIVE_TASK_TYPE, ProactiveTaskSpec
 from jvagent.memory.task_store import TaskStore
+from jvagent.tooling.tool import Tool
 
 try:
     from jvspatial.api.integrations.scheduler.decorators import on_schedule
@@ -53,7 +55,7 @@ def _set_cached_scheduler(server: Any, value: Any) -> None:
 
 
 class TaskMonitor(Action):
-    """Dispatches eligible PROACTIVE tasks through the full Orchestrator."""
+    """Dispatch eligible proactive tasks through the declared execution owner."""
 
     additional_endpoint_path_templates: ClassVar[List[str]] = [
         "/proactive/tick/{agent_id}",
@@ -82,6 +84,24 @@ class TaskMonitor(Action):
             "tick. Set to 0 to disable the sweep (unbounded growth)."
         ),
     )
+
+    native_web_reminder_skill: str = attribute(
+        default="",
+        description="Installed skill for dispatching authorized local web reminders.",
+    )
+
+    async def get_native_tools(self) -> list[Tool]:
+        """Expose reminder scheduling only when a delivery skill is configured."""
+        skill = self.native_web_reminder_skill
+        if not skill:
+            return []
+        if Path(skill).name != skill or skill in {".", ".."}:
+            raise ValueError(
+                "Native reminder delivery requires an installed skill name"
+            )
+        from jvagent.action.task_monitor.native_reminder import native_reminder_tool
+
+        return [native_reminder_tool(self.id, skill)]
 
     async def on_reload(self) -> None:
         await super().on_reload()

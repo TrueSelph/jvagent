@@ -401,9 +401,9 @@ class NativeHarnessAction(InteractAction):
                 )
 
         from jvagent.core.task_dispatch import (
+            configured_task_skill,
             native_task_spec,
             task_prompt,
-            task_skill_directory,
         )
         from jvagent.harness.accounting import NativeSpendRecorder
 
@@ -430,18 +430,10 @@ class NativeHarnessAction(InteractAction):
         if task_spec is not None:
             from jvagent.harness.skill_assets import project_skill
 
-            if skill_directory is None:
-                matches = [
-                    path for path in skill_directories if path.name == task_spec.skill
-                ]
-                if len(matches) != 1:
-                    raise ValueError(
-                        "Catalog tasks require one explicitly configured skill"
-                    )
-                skill_directory = matches[0]
-                skill_directories = []
-            else:
-                skill_directory = task_skill_directory(skill_directory, task_spec)
+            skill_directory = configured_task_skill(
+                skill_directory, skill_directories, task_spec
+            )
+            skill_directories = []
             metadata, _ = project_skill(
                 skill_directory, action_bases=action_skill_bases
             )
