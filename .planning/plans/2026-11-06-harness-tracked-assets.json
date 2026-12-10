@@ -1622,7 +1622,7 @@
         "name": "jvagent/task_monitor",
         "archetype": "TaskMonitor",
         "tracked_directory_files": 5,
-        "tracked_directory_digest": "sha256:8c97665548d7c658cb59c1ec20b9188f74829c04ee2989f244d6808369628677"
+        "tracked_directory_digest": "sha256:774fb9876e94e1c51dbecde1c8919d40a2931c97e2c4edf0363d2fcc5582a053"
       },
       {
         "path": "jvagent/action/task_trigger_interact_action/info.yaml",

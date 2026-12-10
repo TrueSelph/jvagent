@@ -354,6 +354,7 @@ async def test_native_repeated_item_records_and_task_persist(
 @pytest.mark.parametrize("catalog_mode", [False, True])
 @pytest.mark.parametrize("deferred", [False, True])
 @pytest.mark.parametrize("failure", [False, True, "cancel"])
+@pytest.mark.parametrize("fenced", [False, True])
 async def test_native_proactive_outcome_persists_without_retry(
     postgres_scope: PostgresScope,
     tmp_path: Path,
@@ -361,12 +362,14 @@ async def test_native_proactive_outcome_persists_without_retry(
     deferred: bool,
     failure: bool | str,
     catalog_mode: bool,
+    fenced: bool,
 ) -> None:
     from tests.harness.native.test_proactive import (
         test_native_task_sdk_output_and_failure_do_not_replay,
     )
 
     monkeypatch.setenv("JVSPATIAL_ENABLE_DEFERRED_SAVES", str(deferred).lower())
+    monkeypatch.setenv("JVAGENT_NATIVE_PG_FENCING", str(fenced).lower())
     await test_native_task_sdk_output_and_failure_do_not_replay(
         tmp_path, monkeypatch, failure, deferred, catalog_mode
     )
@@ -378,6 +381,11 @@ async def test_native_proactive_outcome_persists_without_retry(
     assert len(interactions) == 1
     assert interactions[0]["context"]["utterance"] == ""
     assert interactions[0]["context"]["native_steps"]["events"]
+    metadata = interactions[0]["context"]["native_steps"]["runs"][0]["metadata"]
+    assert metadata.get("jv_worker_generation") == ("1" if fenced else None)
+    if fenced:
+        claim = await postgres_scope.database.get("native_turn_fences", rows[0]["id"])
+        assert claim["owner"] is None
 
 
 @pytest.fixture

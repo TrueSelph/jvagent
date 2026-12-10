@@ -1109,9 +1109,6 @@ class TaskStore:
         from jvagent.memory.task_eligibility import conversation_has_blockers
         from jvagent.memory.task_proactive import PROACTIVE_TASK_TYPE, ProactiveTaskSpec
 
-        if conversation_has_blockers(self):
-            return False
-
         conv_id = getattr(self._conversation, "id", None)
         try:
             from jvagent.memory.distributed_conversation_lock import (
@@ -1128,10 +1125,18 @@ class TaskStore:
             # Refresh conversation.tasks from DB before CAS.
             if conv_id:
                 from jvagent.memory.conversation import Conversation
+                from jvagent.memory.native_fence import current_native_fence
 
-                fresh = await Conversation.get(conv_id)
+                if current_native_fence() is not None:
+                    fresh = await Conversation.find_one({"id": conv_id})
+                    if not isinstance(fresh, Conversation):
+                        return False
+                else:
+                    fresh = await Conversation.get(conv_id)
                 if fresh is not None:
                     self._conversation = fresh
+            if conversation_has_blockers(self):
+                return False
             handle = self.get(task_id)
             if handle is None:
                 return False

@@ -146,6 +146,8 @@ async def test_native_task_sdk_output_and_failure_do_not_replay(
         result = await TaskMonitor(agent_id=agent.id).dispatch_one(
             agent, conversation, handle, store=store
         )
+    conversation = await Conversation.find_one({"id": conversation.id})
+    assert isinstance(conversation, Conversation)
     task = TaskStore(conversation).get(handle.id)
     if failure != "unqualified_pin":
         assert "agent-initiated" in seen[0] and "ALDER-42" in seen[0], seen

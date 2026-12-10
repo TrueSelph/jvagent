@@ -541,9 +541,38 @@ class TaskMonitor(Action):
             from jvagent.core.task_dispatch import (
                 require_native_task_callbacks_disabled,
             )
+            from jvagent.memory.distributed_conversation_lock import (
+                conversation_mutation_lock,
+            )
+            from jvagent.memory.native_fence import (
+                native_pg_fencing_enabled,
+                native_turn_fence,
+            )
 
             require_native_local_ownership()
             await require_native_task_callbacks_disabled(agent)
+            if native_pg_fencing_enabled():
+                async with (
+                    conversation_mutation_lock(conversation.id),
+                    native_turn_fence(conversation.id),
+                ):
+                    return await self._dispatch_one(
+                        agent, conversation, handle, store=store, native=True
+                    )
+        return await self._dispatch_one(
+            agent, conversation, handle, store=store, native=native
+        )
+
+    async def _dispatch_one(
+        self,
+        agent: Any,
+        conversation: Any,
+        handle: Any,
+        *,
+        store: Optional[TaskStore],
+        native: bool,
+    ) -> bool:
+        """Hold the same ownership through claim, SDK dispatch and settlement."""
         store = store or TaskStore(conversation)
         lease_id = uuid.uuid4().hex
         if not await store.claim_proactive(handle.id, lease_id):
