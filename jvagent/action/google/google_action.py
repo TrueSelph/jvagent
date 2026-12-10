@@ -279,7 +279,14 @@ class GoogleAction(Action):
 
         refresh_scopes = self._scopes_for_refresh(token_data)
         creds = self._credentials_from_mcp_payload(token_data)
-        if creds and creds.valid:
+        # Historical grants may omit scope metadata. An explicit grant with
+        # no matching API scope cannot authorize even an unexpired token.
+        scope_known = "scopes" in token_data
+        if (
+            creds
+            and creds.valid
+            and (refresh_scopes or not self.SCOPES or not scope_known)
+        ):
             return creds
         if creds and creds.expired and creds.refresh_token and refresh_scopes:
             logger.info(

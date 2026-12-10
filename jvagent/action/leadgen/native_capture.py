@@ -49,15 +49,20 @@ def local_capture_tool(action: "LeadGenAction") -> LocalLeadCaptureTool:
                 }
             )
         validated, error = await engine.validate_fields(fields, spec)
-        if error:
-            return json.dumps({"status": "invalid-argument", "error": error})
+        if error or not validated:
+            return json.dumps(
+                {
+                    "status": "invalid-argument",
+                    "error": error or "No valid lead fields supplied",
+                }
+            )
         user, interaction = await engine.get_user_and_interaction(visitor)
         if user is None or interaction is None:
             raise ValueError("Lead capture requires the active caller interaction")
         lock = await get_user_lock_manager().acquire(f"native-lead-capture:{user.id}")
         async with lock:
             record = await LeadRecord.get_or_create_for_user(
-                user, spec.get_required_fields() or None
+                user, spec.get_required_fields()
             )
             updates = engine.apply_merge_fields(
                 validated, record.get_yaml(), spec.merge_fields()

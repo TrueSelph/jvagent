@@ -8,7 +8,7 @@ follow redirects — but only to the configured trusted origin.
 
 from __future__ import annotations
 
-import httpx
+import httpx2 as httpx
 import pytest
 
 from jvagent.action.mcp.integral_oauth_auth import build_integral_oauth_client
@@ -135,6 +135,7 @@ async def test_integral_refresh_falls_back_to_env_scope(monkeypatch):
         "refresh_token": "rt",
         "client_id": "cid",
         "access_token": "old",
+        "token_uri": "http://core.invalid/api/oauth/token",
         "expiry": "2000-01-01T00:00:00Z",
     }
     await auth._refresh(_FakeNode(), payload)

@@ -396,7 +396,9 @@ class _TokenNode:
         self.saved = True
 
 
-async def test_stored_token_from_other_core_is_discarded(monkeypatch):
+async def test_stored_token_from_other_core_is_refused_without_changing_storage(
+    monkeypatch,
+):
     payload = {
         "access_token": "at_old",
         "token_uri": "http://127.0.0.1:9010/api/oauth/token",
@@ -417,8 +419,8 @@ async def test_stored_token_from_other_core_is_discarded(monkeypatch):
     with pytest.raises(ioa.IntegralOAuthNotConnectedError):
         await auth._valid_token()
 
-    assert node.token_json == ""
-    assert node.saved is True
+    assert node.token_json == json.dumps(payload)
+    assert node.saved is False
 
 
 async def test_stored_token_from_current_core_is_used(monkeypatch):
@@ -446,36 +448,91 @@ async def test_stored_token_from_current_core_is_used(monkeypatch):
 async def test_integral_auth_start_forces_fresh_dcr(monkeypatch):
     calls = {}
 
-    async def _cfg():
-        return {}
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
 
-    async def _mcp_url():
-        return MCP_URL
+    server = {"name": ip.INTEGRAL_SERVER, "url": MCP_URL, "auth": {"type": "oauth"}}
+    action = SimpleNamespace(
+        id="owner",
+        enabled=True,
+        get_action=AsyncMock(
+            return_value=SimpleNamespace(enabled=True, servers=[server])
+        ),
+    )
+    monkeypatch.setattr(
+        endpoints, "_get_mcp_oauth_action", AsyncMock(return_value=action)
+    )
+    monkeypatch.setattr(
+        endpoints, "_redirect_uri_for_server", lambda *_: f"{BASE}/callback"
+    )
 
     async def _ensure(**kwargs):
         calls.update(kwargs)
         return "cid", AS_META
 
-    async def _state(**kwargs):
-        return "state"
-
-    async def _grant(*args, **kwargs):
-        return "ok"
-
-    monkeypatch.setattr(endpoints, "_integral_auth_cfg", _cfg)
-    monkeypatch.setattr(endpoints, "_integral_mcp_url", _mcp_url)
+    state = AsyncMock(return_value="opaque")
     monkeypatch.setattr(endpoints, "ensure_registered_client", _ensure)
-    monkeypatch.setattr(endpoints, "create_oauth_state", _state)
-    monkeypatch.setattr(endpoints, "_grant_html", _grant)
-
-    result = await endpoints._integral_auth_page(
-        None,
-        account="integral",
-        service="",
-        redirect_uri=f"{BASE}/api/mcp/integral_core/auth/callback",
-    )
-
-    assert result == "ok"
+    monkeypatch.setattr(endpoints, "create_oauth_state", state)
+    assert (await endpoints.get_mcp_auth_url(ip.INTEGRAL_SERVER)).status_code == 403
+    state.assert_not_awaited()
+    result = await endpoints.start_integral_connection("agent-a")
+    endpoints._get_mcp_oauth_action.assert_awaited_with("agent-a")
+    assert result["auth_url"].startswith(AUTHORIZE_URL)
+    assert state.await_args.kwargs["registration"]["client_id"] == "cid"
+    assert state.await_args.kwargs["registration"]["token_endpoint"] == TOKEN_URL
     assert calls["force"] is True
     assert calls["mcp_url"] == MCP_URL
-    assert calls["server_name"] == ip.INTEGRAL_SERVER
+
+
+@pytest.mark.asyncio
+async def test_integral_auth_rechecks_service_binding_on_each_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import AsyncMock
+
+    token = {"access_token": "fixture", "token_uri": TOKEN_URL, "resource_url": MCP_URL}
+    current = {"mcp_services": ["integral"], "service_tokens": {"integral": token}}
+    withdrawn = {"mcp_services": [], "service_tokens": {"integral": token}}
+    other = {"service_tokens": {"other": token}}
+    load = AsyncMock(
+        side_effect=[
+            (object(), ioa._flatten_service_tokens(row))
+            for row in (current, withdrawn, other)
+        ]
+    )
+    monkeypatch.setattr(ioa, "_load_token_node", load)
+    client = ioa.IntegralOAuthAuth(mcp_url=MCP_URL)
+    assert await client._valid_token() == "fixture"
+    for _ in range(2):
+        with pytest.raises(ioa.IntegralOAuthNotConnectedError):
+            await client._valid_token()
+
+
+async def test_integral_callback_resolves_the_initiating_action(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    action = endpoints.MCPOAuthAction(agent_id="agent-b", enabled=True)
+    record = SimpleNamespace(
+        action_id=endpoints.mcp_oauth_state_action_id("integral", "integral"),
+        registration={"owner": action.id},
+    )
+    lookup = AsyncMock(return_value=action)
+    exchange = AsyncMock(return_value=("fixture", "Integral"))
+    clear = AsyncMock()
+    monkeypatch.setattr(
+        endpoints, "consume_oauth_state", AsyncMock(return_value=record)
+    )
+    monkeypatch.setattr(endpoints.MCPOAuthAction, "get", lookup)
+    monkeypatch.setattr(endpoints, "_exchange_integral_code", exchange)
+    monkeypatch.setattr(endpoints, "_clear_mcp_session", clear)
+
+    response = await endpoints.mcp_oauth_callback(ip.INTEGRAL_SERVER, "code", "state")
+    assert response.status_code == 200
+    lookup.assert_awaited_once_with(action.id)
+    exchange.assert_awaited_once_with(
+        action, "code", record, "integral", service="integral"
+    )
+    clear.assert_awaited_once_with(ip.INTEGRAL_SERVER, action.agent_id)

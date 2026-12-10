@@ -254,3 +254,109 @@ async def test_native_mcp_transport_and_policy(
     assert (
         action.get_client("records")._session is None
     )  # legacy client was never connected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["service_key", "oauth"])
+async def test_native_credentialed_http_reads_use_sdk_and_named_policy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    import socket
+
+    import uvicorn
+    from starlette.responses import Response
+
+    from jvagent.action.mcp import integral_oauth_auth
+    from tests.harness.native.mcp_fixture import server
+
+    app = server.streamable_http_app(stateless_http=True, json_response=True)
+    requests_seen: list[str] = []
+    auth_header = b"authorization" if kind == "oauth" else b"x-integral-service-key"
+    credential = "fixture-only"
+    expected = ("Bearer " if kind == "oauth" else "") + credential
+
+    async def checked(scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] == "http":
+            if dict(scope["headers"]).get(auth_header) != expected.encode():
+                await Response(status_code=401)(scope, receive, send)
+                return
+            requests_seen.append(scope["method"])
+        await app(scope, receive, send)
+
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    url = f"http://127.0.0.1:{listener.getsockname()[1]}/mcp"
+    service = uvicorn.Server(uvicorn.Config(checked, log_level="error"))
+    task = asyncio.create_task(service.serve(sockets=[listener]))
+    try:
+        async with asyncio.timeout(10):
+            while not service.started:
+                if task.done():
+                    await task
+                await asyncio.sleep(0.01)
+        audit = tmp_path / "reads"
+        monkeypatch.setenv("JV_MCP_FIXTURE_AUDIT", str(audit))
+        monkeypatch.setenv("JV_REVIEW_SERVICE_KEY", credential)
+        monkeypatch.setattr(
+            integral_oauth_auth,
+            "_load_token_node",
+            AsyncMock(
+                return_value=(
+                    object(),
+                    {"access_token": credential, "token_uri": url, "resource_url": url},
+                )
+            ),
+        )
+        auth = {"type": kind}
+        if kind == "service_key":
+            auth.update(key_env="JV_REVIEW_SERVICE_KEY", user_id="fixture")
+        action = MCPAction(
+            native_read_tools=[NAME],
+            servers=[
+                {
+                    "name": "records",
+                    "transport": "streamable_http",
+                    "auth": auth,
+                    "url": url,
+                }
+            ],
+        )
+        directory = tmp_path / "records"
+        directory.mkdir()
+        (directory / "SKILL.md").write_text(
+            f"---\nname: records\ndescription: Record lookup\nallowed-tools: [{NAME}]\n---\nRead records."
+        )
+        with patch.object(MCPAction, "get_agent", AsyncMock(return_value=None)):
+            toolsets = await action.get_native_toolsets(tool_timeout_seconds=5)
+        assert toolsets[0].requires_named_permission
+        for permitted in (False, True):
+
+            def respond(messages: Any, info: Any) -> ModelResponse:
+                assert (NAME in {t.name for t in info.function_tools}) == permitted
+                if permitted and not any(
+                    isinstance(p, ToolReturnPart) and p.tool_name == NAME
+                    for m in messages
+                    for p in m.parts
+                ):
+                    return ModelResponse(
+                        parts=[ToolCallPart(NAME, {"reference": "REHEARSAL-47"})]
+                    )
+                return ModelResponse(parts=[TextPart("finished")])
+
+            agent = build_native_agent(
+                FunctionModel(respond),
+                skill_directory=directory,
+                tools=[],
+                toolsets=toolsets,
+                access_check=AsyncMock(return_value=permitted),
+                instructions="Read.",
+            )
+            with bind_dispatch_context(host("caller")):
+                await agent.run("Read.")
+            assert audit.exists() is permitted
+        assert audit.read_text().splitlines() == ["REHEARSAL-47"]
+        assert "POST" in requests_seen
+    finally:
+        service.should_exit = True
+        await asyncio.wait_for(task, timeout=10)
+        listener.close()

@@ -333,3 +333,28 @@ async def test_card_with_stream_true_does_not_open_an_accumulator():
     )
 
     assert interaction.id not in bus._adhoc_accumulation
+
+
+@pytest.mark.asyncio
+async def test_independent_batches_and_concurrent_retry() -> None:
+    import asyncio
+
+    bus = ResponseBus()
+    interaction = Interaction()
+
+    async def send(batch: str, content: str) -> None:
+        await bus.publish_many(
+            interaction,
+            [{"content": content}],
+            session_id="session",
+            batch_id=batch,
+            finalize=False,
+        )
+
+    await asyncio.gather(send("first", "alpha"), send("first", "alpha"))
+    await send("second", "beta")
+    assert interaction.response.count("alpha") == 1
+    assert interaction.response.count("beta") == 1
+    bus.complete_turn(interaction)
+    await send("late", "after final")
+    assert "after final" not in interaction.response

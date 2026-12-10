@@ -374,10 +374,11 @@ async def test_collect_parameters():
 
 async def test_get_channel_format_web_is_markdown_and_override():
     ra = ReplyAction()
-    web = ra.get_channel_format("web")
+    assert ra.get_channel_format("web") == ""
+    web = ra.get_channel_format("web", composing=True)
     assert "**bold**" in web
     assert "blank line" in web
-    assert ra.get_channel_format("default") == web
+    assert ra.get_channel_format("default", composing=True) == web
     assert "Plain" in ra.get_channel_format("sms")  # built-in
     ra.channel_formats = {"default": "Custom web rule."}
     assert ra.get_channel_format("web") == "Custom web rule."  # descriptor override
@@ -402,8 +403,8 @@ async def test_reply_applies_channel_format_on_special_channel(monkeypatch):
     assert "CHANNEL FORMATTING" in sysprompt and "Plain text only" in sysprompt
 
 
-async def test_reply_default_channel_uses_web_format(monkeypatch):
-    """Default/web carries the web markdown format, so reply composes."""
+async def test_literal_web_reply_skips_compose(monkeypatch):
+    """Web typography alone must never trigger a second model call."""
     ra = ReplyAction()
     _patch_agent(monkeypatch)
     called = {"n": 0}
@@ -416,8 +417,8 @@ async def test_reply_default_channel_uses_web_format(monkeypatch):
     v = _visitor_with()
     v.channel = "web"
     assert await ra.reply("plain web answer", v) is True
-    assert v.interaction.response == "x"
-    assert called["n"] == 1  # web format present → compose
+    assert v.interaction.response == "plain web answer"
+    assert called["n"] == 0
 
 
 async def test_reply_empty_is_noop():

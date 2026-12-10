@@ -102,6 +102,11 @@ def test_substitute_excludes_internal_keys():
     assert "deadbeef" not in out
     row = sync_mod.substitute("{profile_row}", data, "u1")
     assert "deadbeef" not in row
+    assert sync_mod.substitute("{_leadgen_sync_digest}", data, "u1") == ""
+    data["name"] = "{user_id}"
+    assert sync_mod.substitute('{ "body": "{name}" }', data, "u1") == {
+        "body": "{user_id}"
+    }
 
 
 def test_sync_threshold_met_require_any():

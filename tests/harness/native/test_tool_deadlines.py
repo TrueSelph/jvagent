@@ -80,13 +80,16 @@ async def test_sdk_timeout_after_write_stops_retry_and_queued_mutation(
             cancelled.set()
         return "unreachable"
 
+    # The SDK clock includes the graph intent write before the body starts.
+    # Control exceptions should exercise the body even on a busy CI runner.
+    deadline = 1.0 if fault == "timeout" else 10.0
     tool = ProbeWrite(
         "probe_write",
         "Write the probe",
         execute=write,
         effect_class="write",
         binds_visitor=True,
-        timeout_seconds=0.2 if deadline_source == "action" else None,
+        timeout_seconds=deadline if deadline_source == "action" else None,
     )
     requests = 0
 
@@ -114,7 +117,7 @@ async def test_sdk_timeout_after_write_stops_retry_and_queued_mutation(
         access_check=allow,
         instructions="Use the probe.",
         step_store=store,
-        tool_timeout_seconds=0.2 if deadline_source == "host" else None,
+        tool_timeout_seconds=deadline if deadline_source == "host" else None,
     )
     error: Exception | None = None
     with bind_dispatch_context(visitor):

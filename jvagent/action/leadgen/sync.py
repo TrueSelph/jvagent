@@ -53,46 +53,46 @@ def substitute(
     # from every template — they are bookkeeping, not lead data, and must not
     # leak into a synced destination. Matches profile_keys/profile_row.
     public = {k: v for k, v in profile_data.items() if not k.startswith("_")}
-    profile_json = json.dumps(public, default=str)
-    profile_keys = sorted(public)
-    profile_row = [str(public.get(k, "")) for k in profile_keys]
-    last_updated = _now_in_timezone(timezone_name)
+    keys = sorted(public)
+    values = {
+        **public,
+        "user_id": user_id,
+        "last_updated": _now_in_timezone(timezone_name),
+        "profile_json": public,
+        "profile_keys": keys,
+        "profile_row": [str(public[k]) for k in keys],
+    }
+    placeholder = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
 
-    def _replace(s: str) -> str:
-        s = s.replace("{user_id}", str(user_id))
-        s = s.replace("{profile_json}", profile_json)
-        s = s.replace("{profile_keys}", json.dumps(profile_keys))
-        s = s.replace("{profile_row}", json.dumps(profile_row))
-        s = s.replace("{last_updated}", last_updated)
-        for k, v in profile_data.items():
-            s = s.replace(f"{{{k}}}", str(v) if v is not None else "")
-        # Any remaining {placeholder} refers to a field that has not been
-        # captured; keep the cell blank instead of leaking the literal token.
-        s = __import__("re").sub(r"\{[A-Za-z_][A-Za-z0-9_]*\}", "", s)
-        return s
+    def render(template: Any) -> Any:
+        if isinstance(template, list):
+            return [render(item) for item in template]
+        if isinstance(template, dict):
+            return {key: render(item) for key, item in template.items()}
+        if not isinstance(template, str):
+            return template
+        # Parse authored JSON containers before inserting data so field values
+        # stay literal, even when they contain braces or JSON strings.
+        if template.lstrip().startswith(("[", "{")):
+            try:
+                parsed = json.loads(template)
+            except ValueError:
+                pass
+            else:
+                if isinstance(parsed, (dict, list)):
+                    return render(parsed)
 
-    if isinstance(val, str):
-        replaced = _replace(val)
-        try:
-            parsed = json.loads(replaced)
-            if isinstance(parsed, (list, dict)):
-                return substitute(
-                    parsed, profile_data, user_id, timezone_name=timezone_name
-                )
-        except (json.JSONDecodeError, ValueError):
-            pass
-        return replaced
-    if isinstance(val, list):
-        return [
-            substitute(item, profile_data, user_id, timezone_name=timezone_name)
-            for item in val
-        ]
-    if isinstance(val, dict):
-        return {
-            k: substitute(v, profile_data, user_id, timezone_name=timezone_name)
-            for k, v in val.items()
-        }
-    return val
+        def replacement(match: re.Match) -> str:
+            value = values.get(match[1])
+            if isinstance(value, (dict, list)):
+                return json.dumps(value, default=str)
+            return "" if value is None else str(value)
+
+        if template in ("{profile_json}", "{profile_keys}", "{profile_row}"):
+            return values[template[1:-1]]
+        return placeholder.sub(replacement, template)
+
+    return render(val)
 
 
 def sync_threshold_met(

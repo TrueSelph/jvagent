@@ -1,6 +1,8 @@
 # Harness rebuild execution record
 
-Latest increment: [native PageIndex Action admission](2026-11-07-native-model-service-boundary.md).
+The [December integration review](../reviews/2026-12-10-pr260-harness-integration.md)
+records the PR #262 repairs, browser evidence and remaining W0–W6 gates.
+Earlier work includes [native PageIndex Action admission](2026-11-07-native-model-service-boundary.md).
 Next: qualify remaining extension classes, operator recovery and deployment cases,
 then continue the supported compatibility/migration/deletion gates. The
 [interview record](2026-11-05-native-interview.md) bounds the current built-in vertical.

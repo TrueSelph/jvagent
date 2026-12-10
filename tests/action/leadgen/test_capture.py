@@ -80,9 +80,12 @@ def test_canonicalize_aliases():
         name="t",
         fields=[FieldDef(key="name", aliases=["full_name"])],
     )
-    out, unknown = canonicalize_fields({"full_name": "Jane", "nickname": "JJ"}, spec)
+    out, unknown = canonicalize_fields(
+        {"full_name": "Jane", "nickname": "JJ", "_leadgen_declined": True}, spec
+    )
     assert out["name"] == "Jane"
-    assert unknown == ["nickname"]
+    assert unknown == ["nickname", "_leadgen_declined"]
+    assert "_leadgen_declined" not in out
 
 
 @pytest.mark.asyncio

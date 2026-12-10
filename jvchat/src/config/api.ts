@@ -1096,6 +1096,17 @@ class ApiClient {
     return `${base}/api/mcp/${server}/auth${qs}`
   }
 
+  async startIntegralConnection(agentId: string, account: string, service: string): Promise<string> {
+    const response = await this.client.post('/api/mcp/integral_core/auth/start', null, {
+      params: { agent_id: agentId, account, service },
+    })
+    const url = (response.data?.data ?? response.data)?.auth_url
+    if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) {
+      throw new Error('The agent did not return an Integral authorization URL.')
+    }
+    return url
+  }
+
   async getMcpAuthStatus(serverName: string): Promise<{
     oauth_supported?: boolean
     server_name?: string

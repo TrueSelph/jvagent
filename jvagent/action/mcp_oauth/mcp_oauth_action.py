@@ -170,6 +170,8 @@ def parse_mcp_oauth_state_action_id(action_id: str) -> tuple[str, str]:
 
 
 _BLOB_KEYS = (
+    "access_token",
+    "resource_url",
     "type",
     "refresh_token",
     "token",

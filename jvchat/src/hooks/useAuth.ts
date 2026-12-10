@@ -12,6 +12,18 @@ import {
 import { saveConfig } from '../config/config'
 import type { LoginRequest } from '../types/api'
 
+export function loginErrorMessage(error: unknown): string {
+  const failure = error as { response?: { status?: number; data?: { detail?: unknown } }; code?: string; message?: string } | null
+  if (failure?.response?.status === 401) return 'Invalid email or password.'
+  if (failure?.code === 'ERR_NETWORK' || /Network Error|Failed to fetch/.test(failure?.message ?? '')) {
+    return 'Cannot connect to the agent. Check the server URL and try again.'
+  }
+  const detail = failure?.response?.data?.detail
+  if (typeof detail === 'string') return detail
+  if (Array.isArray(detail)) return 'Check your email address and login details.'
+  return failure?.message || 'Login failed'
+}
+
 interface AuthState {
   isAuthenticated: boolean
   loading: boolean
@@ -156,8 +168,7 @@ export function useAuth() {
         })
         navigate('/chat')
       } catch (error: any) {
-        const errorMessage =
-          error.response?.data?.detail || error.message || 'Login failed'
+        const errorMessage = loginErrorMessage(error)
         setState({
           isAuthenticated: false,
           loading: false,

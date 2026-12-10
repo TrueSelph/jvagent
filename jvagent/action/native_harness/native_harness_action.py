@@ -318,7 +318,6 @@ class NativeHarnessAction(InteractAction):
                     if script_sandbox is not None:
                         raise ValueError("Configure only one native script sandbox")
                     script_sandbox = declared
-                continue
             base_provider = getattr(action, "get_native_skill_bases", None)
             if base_provider is not None:
                 bases = await base_provider()
@@ -332,10 +331,13 @@ class NativeHarnessAction(InteractAction):
                     if tool_timeout is not None
                     else await native_toolsets()
                 )
-                continue
-            tool_provider = (
-                getattr(action, "get_native_tools", None) or action.get_tools
-            )
+            tool_provider = getattr(action, "get_native_tools", None)
+            if tool_provider is None:
+                # A native sandbox or toolset replaces this Action's generic
+                # tools. Explicit native contributions can coexist on one Action.
+                if script_provider is not None or native_toolsets is not None:
+                    continue
+                tool_provider = action.get_tools
             for tool in await tool_provider() or []:
                 if getattr(action, "binds_tools_to_visitor", False):
                     tool = replace(tool, binds_visitor=True)
@@ -344,13 +346,21 @@ class NativeHarnessAction(InteractAction):
         # Admission identity stays fixed even if a legacy integration mutates
         # its live visitor while an asynchronous tool is running.
 
+        credentialed_mcp_names = {
+            name
+            for toolset in toolsets
+            if getattr(toolset, "requires_named_permission", False)
+            for name in toolset.declared_names
+        }
+
         async def access(label: str) -> bool:
             return await is_tool_allowed(
                 host,
                 label=label,
                 tool_name=label,
                 requires_tool_permission=(
-                    script_sandbox is not None and label == "code_execution__bash"
+                    label in credentialed_mcp_names
+                    or (script_sandbox is not None and label == "code_execution__bash")
                 ),
                 user_id=caller_user_id,
                 channel=caller_channel,

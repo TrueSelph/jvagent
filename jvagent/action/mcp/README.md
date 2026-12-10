@@ -145,9 +145,18 @@ Use `result.text` and optionally `result.structured` or `result.error_kind` (e.g
 
 ## Native harness development profile
 
-Install `.[native-harness,native-mcp]`. The optional profile uses Pydantic's public
-MCPToolset, with JV server declarations and explicit `native_read_tools` names;
-legacy `fulfill` is not used (`mcp_action.py:886`). The pinned SDK is MCP 2.3.0.
-Only reviewed plain-stdio reads are presently admitted. See the
-[qualification record](../../../.planning/plans/2026-11-05-native-mcp.md) for
-configuration, host-policy boundaries, real browser outcomes and remaining gates.
+Install `.[native-harness,native-mcp]` and list exact read-only names in
+`native_read_tools` and in the owning skill's `allowed-tools`. The official
+MCPToolset owns transport sessions. Plain stdio and credentialed
+`streamable_http` have distinct admission rules (`mcp_action.py:986`).
+
+For HTTP, configure `servers[].auth.type` as `service_key` or `oauth`, using
+HTTPS or loopback HTTP. The caller needs a named grant in
+`permissions[channel].tools[tool_name]`. JV checks it before showing the tool
+and again when dispatching the call (`../native_harness/native_harness_action.py:349`,
+`../../harness/mcp.py:42`). An administrator starts an Integral OAuth binding
+from the signed-in MCPs panel (`../mcp_oauth/endpoints.py:592`).
+
+See the [stdio qualification](../../../.planning/plans/2026-11-05-native-mcp.md)
+and [integration review](../../../.planning/reviews/2026-12-10-pr260-harness-integration.md)
+for the tested transports, callers, and remaining release gates.

@@ -123,11 +123,11 @@ def compose_directive(content: str) -> str:
 # remark-breaks by default, so a single newline can collapse — use **bold** and
 # a blank line between parts.
 _PLAIN = "Plain text only — no markdown, headings, or bullet symbols."
+_WEB_COMPOSE_FORMAT = (
+    "Web chat markdown only: **bold**, *italic*, ~~strike~~ (sparingly); "
+    "blank line between parts (single line breaks collapse)."
+)
 CHANNEL_FORMATS: Dict[str, str] = {
-    "default": (
-        "Web chat markdown only: **bold**, *italic*, ~~strike~~ (sparingly); "
-        "blank line between parts (single line breaks collapse)."
-    ),
     "voice": (
         "Plain speech only — no markdown, lists, or symbols. Keep it brief and "
         "natural; write out anything that wouldn't be spoken aloud."
@@ -197,13 +197,15 @@ class ReplyAction(Action):
         ),
     )
 
-    def get_channel_format(self, channel: str) -> str:
+    def get_channel_format(self, channel: str, *, composing: bool = False) -> str:
         """The format directive for ``channel`` — descriptor override, else the
         built-in default, else '' (the default channel is slim)."""
         from jvagent.core.channel import normalize_channel
 
         key = normalize_channel(channel or "default")
         override = (self.channel_formats or {}).get(key)
+        if composing and key == "default":
+            return (override if override is not None else _WEB_COMPOSE_FORMAT).strip()
         return (override or CHANNEL_FORMATS.get(key, "")).strip()
 
     async def _conversation_history(
@@ -644,7 +646,9 @@ class ReplyAction(Action):
             )
         channel = getattr(visitor, "channel", "default") or "default"
         format_text = (
-            self.get_channel_format(channel) if self.apply_channel_format else ""
+            self.get_channel_format(channel, composing=True)
+            if self.apply_channel_format
+            else ""
         )
 
         model_action = await self._compose_model_action()

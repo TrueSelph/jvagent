@@ -110,7 +110,7 @@ def canonicalize_fields(
     known = set(spec.field_keys())
     for key, value in raw.items():
         if key.startswith("_"):
-            out[key] = value
+            unknown.append(key)
             continue
         clean = key.strip().lower().replace(" ", "_").replace("-", "_")
         canonical = alias_map.get(clean, key)
@@ -129,7 +129,7 @@ async def validate_fields(
     errors: Dict[str, str] = {}
     for key, value in fields.items():
         if key.startswith("_"):
-            validated[key] = value
+            errors[key] = "reserved field"
             continue
         fdef = spec.get_field(key)
         if fdef is None:
@@ -752,15 +752,25 @@ async def handle_capture(
     raw_fields, unknown_keys = canonicalize_fields(raw_fields, spec)
 
     dedup_key = (
-        user.user_id,
+        action.id,
+        spec.name,
+        getattr(user, "id", user.user_id),
+        getattr(interaction, "id", None),
         json.dumps(
             {"fields": raw_fields, "unknown": unknown_keys},
             sort_keys=True,
             default=str,
         ),
     )
-    now = time.time()
-    if now - _LAST_CAPTURE.get(dedup_key, 0) < _CAPTURE_DEDUP_TTL:
+    now = time.monotonic()
+    while (
+        _LAST_CAPTURE and now - next(iter(_LAST_CAPTURE.values())) >= _CAPTURE_DEDUP_TTL
+    ):
+        del _LAST_CAPTURE[next(iter(_LAST_CAPTURE))]
+    if (
+        dedup_key in _LAST_CAPTURE
+        and now - _LAST_CAPTURE.get(dedup_key, 0) < _CAPTURE_DEDUP_TTL
+    ):
         # A repeated identical call still has to answer with the record. The
         # repeat guard nudges an identical tool call once before ending the
         # turn, so the first repeat does reach here, and a bare
@@ -777,7 +787,6 @@ async def handle_capture(
                 **state,
             }
         )
-    _LAST_CAPTURE[dedup_key] = now
 
     channel = getattr(interaction, "channel", "default") or "default"
     # Track sentinel refusals before mapping so a real decline text (e.g.
@@ -973,6 +982,8 @@ async def handle_capture(
             )
             await call_hook(spec, spec.handlers.on_sync, ctx)
 
+    _LAST_CAPTURE.pop(dedup_key, None)
+    _LAST_CAPTURE[dedup_key] = time.monotonic()
     return json.dumps(result)
 
 
@@ -982,10 +993,12 @@ async def _read_profile(user: Any, spec: LeadGenSpec) -> LeadRecord:
     fields = spec.get_required_fields()
     if record is None:
         return LeadRecord(required_fields=", ".join(fields or []))
-    if fields and record._get_list_field("required_fields") != fields:
+    if record._get_list_field("required_fields") != fields:
         record = record.model_copy(update={"required_fields": ", ".join(fields)})
         missing = record.get_missing_fields()
-        record.score = int(((len(fields) - len(missing)) / len(fields)) * 100)
+        record.score = (
+            int(((len(fields) - len(missing)) / len(fields)) * 100) if fields else 0
+        )
     return record
 
 

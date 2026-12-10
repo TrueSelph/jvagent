@@ -15,12 +15,11 @@ user's own default workspace.
 
 from __future__ import annotations
 
-import asyncio
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any, AsyncGenerator, Dict, Optional, Tuple
 
-import httpx
+import httpx2 as httpx
 
 from jvagent.action.mcp.redirect_trust import (
     is_trusted_url,
@@ -89,25 +88,31 @@ async def _load_token_node(
 
 def _flatten_service_tokens(payload: Dict[str, Any]) -> Dict[str, Any]:
     """Return a flat view of a token payload, unwrapping ``service_tokens``."""
+    services = payload.get("mcp_services")
+    if "mcp_services" in payload and (
+        not isinstance(services, list) or INTEGRAL_SERVICE not in services
+    ):
+        return {}
     st = payload.get("service_tokens")
     if isinstance(st, dict):
-        for key in (INTEGRAL_SERVICE, *st.keys()):
-            blob = st.get(key)
-            if isinstance(blob, dict) and (
-                blob.get("access_token") or blob.get("refresh_token")
-            ):
-                merged = dict(payload)
-                merged.update(blob)
-                return merged
+        blob = st.get(INTEGRAL_SERVICE)
+        return dict(blob) if isinstance(blob, dict) else {}
     return payload
 
 
 async def _save_token_payload(node: Any, payload: Dict[str, Any]) -> None:
     import json
 
+    from jvspatial import flush_deferred_entities
+
+    stored = json.loads(node.token_json or "{}")
+    if isinstance(stored.get("service_tokens"), dict):
+        stored["service_tokens"][INTEGRAL_SERVICE] = payload
+        payload = stored
     node.token_json = json.dumps(payload)
     node.updated = datetime.now(timezone.utc)
     await node.save()
+    await flush_deferred_entities(node, strict=True)
 
 
 class IntegralOAuthAuth(httpx.Auth):
@@ -132,76 +137,39 @@ class IntegralOAuthAuth(httpx.Auth):
         self._scope = (scope or "").strip()
         self._issuer = (issuer or "").strip()
         self._mcp_url = (mcp_url or "").strip()
-        self._lock = asyncio.Lock()
-        self._cached_token = ""
-        self._cached_expiry: Optional[datetime] = None
-
-    def _cache_valid(self) -> bool:
-        if not self._cached_token:
-            return False
-        if self._cached_expiry is None:
-            return True
-        return self._cached_expiry > datetime.now(timezone.utc) + timedelta(seconds=30)
-
-    @staticmethod
-    def _expiry_from_payload(payload: Dict[str, Any]) -> Optional[datetime]:
-        raw = payload.get("expiry") or ""
-        if not raw:
-            return None
-        try:
-            expiry = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
-        except ValueError:
-            return None
-        if expiry.tzinfo is None:
-            expiry = expiry.replace(tzinfo=timezone.utc)
-        return expiry
 
     def _token_origin_matches(self, payload: Dict[str, Any]) -> bool:
         """True when the stored token was issued by the configured Core origin."""
         token_origin = origin_of(str(payload.get("token_uri") or ""))
-        if token_origin is None:
-            return True
-        target_origin = origin_of(self._issuer or resolve_mcp_url(self._mcp_url))
-        if target_origin is None:
-            return True
-        return token_origin == target_origin
-
-    async def _discard_stale_token(self, node: Any) -> None:
-        """Clear a token that belongs to a different Core origin."""
-        self._cached_token = ""
-        self._cached_expiry = None
-        if node is None:
-            return
-        node.token_json = ""
-        node.updated = datetime.now(timezone.utc)
-        await node.save()
-        logger.warning(
-            "Discarded Integral OAuth token for %s/%s: token origin does not "
-            "match the configured Core",
-            self._server_name,
-            self._account_name,
+        resource = origin_of(resolve_mcp_url(self._mcp_url))
+        bound = payload.get("resource_url")
+        if bound and origin_of(str(bound)) != resource:
+            return False
+        expected = origin_of(self._issuer) if self._issuer else resource
+        return (
+            token_origin is not None
+            and token_origin == expected
+            and (bool(bound) or token_origin == resource)
         )
 
     async def _valid_token(self) -> str:
-        async with self._lock:
-            if self._cache_valid():
-                return self._cached_token
+        from jvagent.core.async_locks import get_loop_lock
+
+        async with get_loop_lock(
+            f"integral-oauth:{self._server_name}:{self._account_name}"
+        ):
             node, payload = await _load_token_node(
                 self._server_name, self._account_name
             )
             if payload and not self._token_origin_matches(payload):
-                await self._discard_stale_token(node)
                 raise IntegralOAuthNotConnectedError(
                     "Stored Integral OAuth token belongs to a different Core "
                     "origin. Reconnect via the agent's MCPs panel."
                 )
             if payload and not payload_is_expired(payload):
-                self._cached_token = str(
-                    payload.get("access_token") or payload.get("token") or ""
-                )
-                self._cached_expiry = self._expiry_from_payload(payload)
-                if self._cached_token:
-                    return self._cached_token
+                token = str(payload.get("access_token") or payload.get("token") or "")
+                if token:
+                    return token
             if not node or not payload:
                 raise IntegralOAuthNotConnectedError(
                     f"No Integral OAuth token stored for "
@@ -225,6 +193,12 @@ class IntegralOAuthAuth(httpx.Auth):
         meta = await discover_authorization_server(
             mcp_url=self._mcp_url, issuer=self._issuer
         )
+        if origin_of(str(meta.get("token_endpoint") or "")) != origin_of(
+            str(payload.get("token_uri") or "")
+        ):
+            raise IntegralOAuthNotConnectedError(
+                "Integral token endpoint origin changed; reconnect the account."
+            )
         scope = self._scope or resolve_scope()
         tokens = await refresh_access_token(
             meta,
@@ -241,14 +215,13 @@ class IntegralOAuthAuth(httpx.Auth):
             previous=payload,
         )
         # Preserve display metadata from the original payload.
-        for key in ("account_alias", "email", "mcp_services", "type"):
+        for key in ("account_alias", "email", "mcp_services", "type", "resource_url"):
             if payload.get(key) is not None and new_payload.get(key) is None:
                 new_payload[key] = payload[key]
         await _save_token_payload(node, new_payload)
 
-        self._cached_token = str(new_payload.get("access_token") or "")
-        self._cached_expiry = self._expiry_from_payload(new_payload)
-        if not self._cached_token:
+        token = str(new_payload.get("access_token") or "")
+        if not token:
             raise IntegralOAuthNotConnectedError(
                 "Integral token refresh returned no access token."
             )
@@ -257,7 +230,7 @@ class IntegralOAuthAuth(httpx.Auth):
             self._server_name,
             self._account_name,
         )
-        return self._cached_token
+        return token
 
     async def apply_auth(self, request: httpx.Request) -> None:
         """Set the bearer (and optional workspace scope) header on *request*."""
@@ -313,7 +286,9 @@ def build_integral_oauth_client(
         issuer=resolved_issuer,
         mcp_url=mcp_url,
     )
-    trusted = origin_of(mcp_url)
+    trusted = origin_of(resolve_mcp_url(mcp_url))
+    if trusted is None:
+        raise ValueError("Integral OAuth requires an absolute HTTP(S) resource URL")
 
     async def _ensure_auth(request: httpx.Request) -> None:
         # httpx strips ``Authorization`` on *cross-origin* redirects and does

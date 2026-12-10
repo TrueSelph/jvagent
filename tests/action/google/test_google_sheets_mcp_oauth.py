@@ -497,9 +497,13 @@ def _expired_mock_creds(refresh_token: str = "rtok") -> MagicMock:
 
 @pytest.mark.parametrize("cls", _ACTIONS)
 @pytest.mark.asyncio
-async def test_missing_scope_raises_typed_error(cls):
+@pytest.mark.parametrize("fresh", [True, False])
+async def test_missing_scope_raises_typed_error(cls: type, fresh: bool) -> None:
     """A token bound to this service but without its scope is `missing_scope`."""
     action = cls()
+    credentials = _expired_mock_creds()
+    credentials.valid = fresh
+    credentials.expired = not fresh
     token = {
         "refresh_token": "rtok",
         "scopes": ["openid", "https://www.googleapis.com/auth/userinfo.email"],
@@ -513,7 +517,7 @@ async def test_missing_scope_raises_typed_error(cls):
         patch.object(
             action,
             "_credentials_from_mcp_payload",
-            return_value=_expired_mock_creds(),
+            return_value=credentials,
         ),
         patch(
             "jvagent.action.mcp_oauth.hydrate.mcp_google_workspace_auth_url",

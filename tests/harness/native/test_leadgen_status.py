@@ -143,6 +143,7 @@ async def test_local_capture_validates_before_graph_access(
         {"_leadgen_sync_digest": "forged"},
         {"unknown": "value"},
         {"email": "invalid"},
+        {"email": "   "},
     ):
         result = json.loads(await capture.execute(visitor=object(), fields=fields))
         assert result["status"] == "invalid-argument"

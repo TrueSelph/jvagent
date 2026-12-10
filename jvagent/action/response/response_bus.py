@@ -261,7 +261,7 @@ class ResponseBus:
         # Streaming thought accumulation: (interaction_id, segment_id) -> AdhocAccumulator
         self._thought_accumulation: Dict[Tuple[str, str], AdhocAccumulator] = {}
         # Card (multi-egress) idempotency: interaction_id -> delivered message ids
-        self._delivered_card_ids: Dict[str, set] = {}
+        self._card_claims: Dict[Tuple[str, str, str], float] = {}
 
         # Configuration
         self._max_session_queue_size = 1000  # Bounded storage per session
@@ -289,6 +289,12 @@ class ResponseBus:
         if now - self._last_cleanup_time < self.CLEANUP_INTERVAL_SECONDS:
             return
         self._last_cleanup_time = now
+
+        self._card_claims = {
+            key: stamp
+            for key, stamp in self._card_claims.items()
+            if now - stamp <= self.BUFFER_TTL_SECONDS
+        }
 
         # Evict idle accumulators (no chunk activity — not wall-clock from start)
         expired_acc = [
@@ -532,26 +538,6 @@ class ResponseBus:
             message_segment_id = f"thought-{uuid.uuid4().hex[:10]}"
         prefiltered_nonstream = False
 
-        if is_card and card_id in self._delivered_card_ids.get(card_scope, set()):
-            logger.debug(
-                "response bus: skipping duplicate card %s for interaction %s",
-                card_id,
-                card_scope,
-            )
-            return ResponseMessage(
-                session_id=session_id,
-                user_id=user_id or "",
-                interaction_id=interaction_id or "",
-                content="",
-                channel=channel,
-                message_type="adhoc",
-                metadata={**(metadata or {}), "duplicate": True},
-                timestamp=now,
-                category=message_category,
-                thought_type=thought_type,
-                segment_id=message_segment_id,
-            )
-
         # Evaluate non-streaming filters before claiming the interaction's only
         # user egress. A fail-fast rejection must not latch delivery, persist the
         # text, or leak it through the subscriber queue after adapter delivery is
@@ -671,7 +657,12 @@ class ResponseBus:
             # Intentional multi-egress (e.g. catalog cards): deliver every
             # message, do not claim the interaction's single egress, and do not
             # latch ``emitted`` (see ``_deliver_flush``), so the turn continues.
-            pass
+            terminal = _interaction_egress.get(card_scope)
+            suppress_second = (
+                already_emitted
+                or open_user_stream
+                or bool(terminal and (terminal.delivered or terminal.finalized))
+            )
         elif (
             message_category == "user"
             and not transient
@@ -738,16 +729,24 @@ class ResponseBus:
                 message_kwargs["id"] = claimed_user_id
             elif is_card and card_id:
                 message_kwargs["id"] = card_id
+            if is_card:
+                claim = (session_id, card_scope, card_id)
+                if claim in self._card_claims:
+                    return ResponseMessage(
+                        **{
+                            **message_kwargs,
+                            "content": "",
+                            "metadata": {**(metadata or {}), "duplicate": True},
+                        }
+                    )
+                # Claim before the first delivery await. An exception after an
+                # adapter accepted the card cannot safely authorize a second send.
+                self._card_claims[claim] = time.time()
             message = ResponseMessage(**message_kwargs)
             await _deliver_flush(message, content, transient)
             await self._enqueue_and_notify(message, session_id)
             if interaction_id:
                 self._append_to_message_buffers(interaction_id, message)
-            if is_card and card_id:
-                delivered = self._delivered_card_ids.setdefault(card_scope, set())
-                delivered.add(card_id)
-                if len(delivered) > 500:
-                    delivered.clear()
             return message
 
         # Streaming path
@@ -1048,6 +1047,7 @@ class ResponseBus:
         user_id: Optional[str] = None,
         transient: bool = False,
         finalize: bool = True,
+        batch_id: Optional[str] = None,
     ) -> List[ResponseMessage]:
         """Publish several user-facing messages in one interaction.
 
@@ -1074,6 +1074,8 @@ class ResponseBus:
             raise ValueError(
                 "publish_many requires session_id or interaction.session_id"
             )
+        # A caller retrying the same batch can supply its stable batch_id.
+        batch_id = batch_id or uuid.uuid4().hex
         total = len(messages)
         published: List[ResponseMessage] = []
         for index, spec in enumerate(messages):
@@ -1082,7 +1084,7 @@ class ResponseBus:
             card_message_id = None
             if role == "card" and interaction_id:
                 deterministic = uuid.uuid5(
-                    uuid.NAMESPACE_URL, f"{interaction_id}:card:{index}"
+                    uuid.NAMESPACE_URL, f"{interaction_id}:{batch_id}:card:{index}"
                 ).hex
                 card_message_id = f"o.ResponseMessage.card{deterministic}"
             published.append(

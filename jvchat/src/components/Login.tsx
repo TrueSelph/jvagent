@@ -6,7 +6,7 @@ import {
   useMemo,
   useRef,
 } from "react";
-import { useAuth } from "../hooks/useAuth";
+import { loginErrorMessage, useAuth } from "../hooks/useAuth";
 import { useTheme } from "../context/ThemeContext";
 import { getConfigAsync, saveConfig } from "../config/config";
 import {
@@ -105,19 +105,7 @@ export function Login() {
         serverUrl: cred.serverUrl,
       });
     } catch (err: any) {
-      let errorMsg =
-        err.response?.data?.detail || err.message || "Login failed";
-      if (err.response?.status === 401) {
-        errorMsg = "Invalid email or password.";
-      } else if (
-        err.code === "ERR_NETWORK" ||
-        err.message?.includes("Network Error") ||
-        err.message?.includes("Failed to fetch")
-      ) {
-        errorMsg =
-          "Network Error: Cannot connect to jvagent server. Please check the server URL.";
-      }
-      setLocalError(errorMsg);
+      setLocalError(loginErrorMessage(err));
     }
   };
 
@@ -154,19 +142,7 @@ export function Login() {
       });
       loadSavedCredentials();
     } catch (err: any) {
-      let errorMsg =
-        err.response?.data?.detail || err.message || "Login failed";
-      if (err.response?.status === 401) {
-        errorMsg = "Invalid email or password.";
-      } else if (
-        err.code === "ERR_NETWORK" ||
-        err.message?.includes("Network Error") ||
-        err.message?.includes("Failed to fetch")
-      ) {
-        errorMsg =
-          "Network Error: Cannot connect to jvagent server. Please check the server URL and ensure the server is running.";
-      }
-      setLocalError(errorMsg);
+      setLocalError(loginErrorMessage(err));
     }
   };
 
