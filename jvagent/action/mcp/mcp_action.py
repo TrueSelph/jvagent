@@ -1141,6 +1141,7 @@ class MCPAction(Action):
     async def get_tools(self) -> List[Any]:
         from jvagent.tooling.tool import Tool
 
+        await self.ensure_servers()
         action = self
         tools: List[Tool] = []
         seen: set[str] = set()

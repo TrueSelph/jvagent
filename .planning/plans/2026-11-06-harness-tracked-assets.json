@@ -1327,7 +1327,7 @@
         "name": "jvagent/mcp",
         "archetype": "MCPAction",
         "tracked_directory_files": 11,
-        "tracked_directory_digest": "sha256:c7f32b6d30fe2809684fc0f3c4369568e2aa706039bbee44597685aaf3b47254"
+        "tracked_directory_digest": "sha256:b8bd6e7716829f1672f1b370892ba418bf36c2e92c39c98352e319bec4d482d1"
       },
       {
         "path": "jvagent/action/mcp_oauth/info.yaml",

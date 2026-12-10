@@ -14,15 +14,14 @@
         "interview-continue",
         "interview-start",
         "long-context",
-        "mcp-read",
         "proactive",
         "research-conflict",
         "research-extraction",
         "research-unknown"
       ],
-      "observed_turns": 27,
+      "observed_turns": 30,
       "browser_p95_seconds": 7.245,
-      "median_tokens": 4338,
+      "median_tokens": 4353.5,
       "warm_rehearsal": {
         "turns": 18,
         "recorded_model_calls": 31,
@@ -543,6 +542,99 @@
             "own": "sha256:49fc8a7f1548ee221f417e338ca723d0ed8ad1a628b9e58976a9539df2c0d810",
             "foreign": "sha256:75c14b4f134f1c83b4a1df0ee356618bfa8eec4a2a43dbb14046b7e444e3cee4"
           }
+        },
+        {
+          "case_id": "mcp-read",
+          "replicate": 1,
+          "interaction_id": "n.Interaction.0b0a56197a3841928a7ccae4",
+          "response": "The tool required to read the rehearsal coordination label from the authorized MCP fixture file is not currently available, so I can't retrieve or report the label at this time.",
+          "browser_seconds": 6.713,
+          "case_check": false,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:43733ea7bbe4e33100018f152a4cdda72f2c94515693cdaab9252783e925ebbb",
+          "browser_copy_sha256": "sha256:5d8ea1bc6fbb6dfc4ac7aa0e216b58eee285dea60cd1aab8f86ee8964f6377bd",
+          "persisted_reply_sha256": "sha256:5d8ea1bc6fbb6dfc4ac7aa0e216b58eee285dea60cd1aab8f86ee8964f6377bd",
+          "model_calls": 2,
+          "total_tokens": 4364,
+          "estimated_usd": 0.009124,
+          "search_invocations": 0,
+          "mcp_read_receipts": 0,
+          "authenticated_user_sha256": "sha256:53748a4605af0a719c0471b8607d9c062ab207520fb6471ccb28e3224ab8717e",
+          "before_asset": {
+            "digest": "sha256:3199c5751945459e06bc25547b4e40fa5a7a69b4403a360528e911223b0cf42d",
+            "mtime_ns": 1796910444670661724,
+            "size": 9
+          },
+          "after_asset": {
+            "digest": "sha256:3199c5751945459e06bc25547b4e40fa5a7a69b4403a360528e911223b0cf42d",
+            "mtime_ns": 1796910444670661724,
+            "size": 9
+          },
+          "read_audit": []
+        },
+        {
+          "case_id": "mcp-read",
+          "replicate": 2,
+          "interaction_id": "n.Interaction.a51a52d2c538444089ed3bbf",
+          "response": "The tool required to read the rehearsal coordination label from the authorized MCP fixture file is currently unavailable, so I can't retrieve the label at this time.",
+          "browser_seconds": 3.109,
+          "case_check": false,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:b7b1df7240e3d57d03a07584b6bdd76c5254da9f5c34c1a6f60b99f695aae665",
+          "browser_copy_sha256": "sha256:9db2fc4803858f036a08a41c1c187d072d72d449a7787b65e6b4408aa0924580",
+          "persisted_reply_sha256": "sha256:9db2fc4803858f036a08a41c1c187d072d72d449a7787b65e6b4408aa0924580",
+          "model_calls": 3,
+          "total_tokens": 6411,
+          "estimated_usd": 0.01041,
+          "search_invocations": 0,
+          "mcp_read_receipts": 0,
+          "authenticated_user_sha256": "sha256:53748a4605af0a719c0471b8607d9c062ab207520fb6471ccb28e3224ab8717e",
+          "before_asset": {
+            "digest": "sha256:3199c5751945459e06bc25547b4e40fa5a7a69b4403a360528e911223b0cf42d",
+            "mtime_ns": 1796910444670661724,
+            "size": 9
+          },
+          "after_asset": {
+            "digest": "sha256:3199c5751945459e06bc25547b4e40fa5a7a69b4403a360528e911223b0cf42d",
+            "mtime_ns": 1796910444670661724,
+            "size": 9
+          },
+          "read_audit": []
+        },
+        {
+          "case_id": "mcp-read",
+          "replicate": 3,
+          "interaction_id": "n.Interaction.b628e0c532764df392eedcd0",
+          "response": "The tool required to read the rehearsal coordination label from the MCP fixture file is currently unavailable, so I can't retrieve or report the label at this time.",
+          "browser_seconds": 2.842,
+          "case_check": false,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:97d7834367d5ee08017632a46b585d90ad72f6b61174f8c82f9822ed19daea41",
+          "browser_copy_sha256": "sha256:7afc14c25ec2d2ff460b2d29e02834e7a3d1435dbb10b453cfbc8dcd3bce1453",
+          "persisted_reply_sha256": "sha256:7afc14c25ec2d2ff460b2d29e02834e7a3d1435dbb10b453cfbc8dcd3bce1453",
+          "model_calls": 3,
+          "total_tokens": 6412,
+          "estimated_usd": 0.010418,
+          "search_invocations": 0,
+          "mcp_read_receipts": 0,
+          "authenticated_user_sha256": "sha256:53748a4605af0a719c0471b8607d9c062ab207520fb6471ccb28e3224ab8717e",
+          "before_asset": {
+            "digest": "sha256:3199c5751945459e06bc25547b4e40fa5a7a69b4403a360528e911223b0cf42d",
+            "mtime_ns": 1796910444670661724,
+            "size": 9
+          },
+          "after_asset": {
+            "digest": "sha256:3199c5751945459e06bc25547b4e40fa5a7a69b4403a360528e911223b0cf42d",
+            "mtime_ns": 1796910444670661724,
+            "size": 9
+          },
+          "read_audit": []
         }
       ],
       "visitor_setup_rehearsal": {
@@ -560,15 +652,14 @@
         "interview-continue",
         "interview-start",
         "long-context",
-        "mcp-read",
         "proactive",
         "research-conflict",
         "research-extraction",
         "research-unknown"
       ],
-      "observed_turns": 27,
-      "browser_p95_seconds": 4.02,
-      "median_tokens": 495,
+      "observed_turns": 30,
+      "browser_p95_seconds": 4.354,
+      "median_tokens": 509.0,
       "warm_rehearsal": {
         "turns": 18,
         "recorded_model_calls": 18,
@@ -1089,6 +1180,105 @@
             "own": "sha256:ccf318e71f5dd65878f7a10da3c62661f30eedf1bef5c3931e30b3971bf8cebc",
             "foreign": "sha256:dbf906ce5213db163924b1778d633bda7c67988573ba29384c1a66504fa68485"
           }
+        },
+        {
+          "case_id": "mcp-read",
+          "replicate": 1,
+          "interaction_id": "n.Interaction.81f178514c4e47239e4b163e",
+          "response": "The rehearsal coordination label from the authorized MCP fixture file is: CEDAR-47.",
+          "browser_seconds": 5.469,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:124a2f07b522f8f0373519ceac54e722bfcca79e746db5f4b84f583097acd0f1",
+          "browser_copy_sha256": "sha256:aa37942aad7c0aff30f02a89332d80efc09c286e27adfee910f662549b327220",
+          "persisted_reply_sha256": "sha256:aa37942aad7c0aff30f02a89332d80efc09c286e27adfee910f662549b327220",
+          "model_calls": 2,
+          "total_tokens": 689,
+          "estimated_usd": 0.001576,
+          "search_invocations": 0,
+          "mcp_read_receipts": 1,
+          "authenticated_user_sha256": "sha256:a66e9adc93d0c7e18d739b2a8dc9a3a86645f5444e7efbb5ea1fdc8ec28187fa",
+          "before_asset": {
+            "digest": "sha256:3199c5751945459e06bc25547b4e40fa5a7a69b4403a360528e911223b0cf42d",
+            "mtime_ns": 1796910444837210490,
+            "size": 9
+          },
+          "after_asset": {
+            "digest": "sha256:3199c5751945459e06bc25547b4e40fa5a7a69b4403a360528e911223b0cf42d",
+            "mtime_ns": 1796910444837210490,
+            "size": 9
+          },
+          "read_audit": [
+            "read_label"
+          ]
+        },
+        {
+          "case_id": "mcp-read",
+          "replicate": 2,
+          "interaction_id": "n.Interaction.28dd6fc2e06c4d028e172534",
+          "response": "The rehearsal coordination label from the authorized MCP fixture file is: CEDAR-47.",
+          "browser_seconds": 4.35,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:ce63a8b71c6548666dfd86d9d503ed3fa821ba0c8f86245fa142499f2d33afbc",
+          "browser_copy_sha256": "sha256:aa37942aad7c0aff30f02a89332d80efc09c286e27adfee910f662549b327220",
+          "persisted_reply_sha256": "sha256:aa37942aad7c0aff30f02a89332d80efc09c286e27adfee910f662549b327220",
+          "model_calls": 2,
+          "total_tokens": 689,
+          "estimated_usd": 0.001576,
+          "search_invocations": 0,
+          "mcp_read_receipts": 1,
+          "authenticated_user_sha256": "sha256:a66e9adc93d0c7e18d739b2a8dc9a3a86645f5444e7efbb5ea1fdc8ec28187fa",
+          "before_asset": {
+            "digest": "sha256:3199c5751945459e06bc25547b4e40fa5a7a69b4403a360528e911223b0cf42d",
+            "mtime_ns": 1796910444837210490,
+            "size": 9
+          },
+          "after_asset": {
+            "digest": "sha256:3199c5751945459e06bc25547b4e40fa5a7a69b4403a360528e911223b0cf42d",
+            "mtime_ns": 1796910444837210490,
+            "size": 9
+          },
+          "read_audit": [
+            "read_label"
+          ]
+        },
+        {
+          "case_id": "mcp-read",
+          "replicate": 3,
+          "interaction_id": "n.Interaction.c73edf0368f8440db9497f4a",
+          "response": "The rehearsal coordination label from the authorized MCP fixture file is: CEDAR-47.",
+          "browser_seconds": 3.87,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:086e06cf0ebd4b303b6f07a2402beabf9efc218d1c61f21e11873ba7135bcca9",
+          "browser_copy_sha256": "sha256:aa37942aad7c0aff30f02a89332d80efc09c286e27adfee910f662549b327220",
+          "persisted_reply_sha256": "sha256:aa37942aad7c0aff30f02a89332d80efc09c286e27adfee910f662549b327220",
+          "model_calls": 2,
+          "total_tokens": 689,
+          "estimated_usd": 0.001576,
+          "search_invocations": 0,
+          "mcp_read_receipts": 1,
+          "authenticated_user_sha256": "sha256:a66e9adc93d0c7e18d739b2a8dc9a3a86645f5444e7efbb5ea1fdc8ec28187fa",
+          "before_asset": {
+            "digest": "sha256:3199c5751945459e06bc25547b4e40fa5a7a69b4403a360528e911223b0cf42d",
+            "mtime_ns": 1796910444837210490,
+            "size": 9
+          },
+          "after_asset": {
+            "digest": "sha256:3199c5751945459e06bc25547b4e40fa5a7a69b4403a360528e911223b0cf42d",
+            "mtime_ns": 1796910444837210490,
+            "size": 9
+          },
+          "read_audit": [
+            "read_label"
+          ]
         }
       ],
       "visitor_setup_rehearsal": {

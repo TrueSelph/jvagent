@@ -320,3 +320,39 @@ def test_visitor_fixture_matches_the_measured_profile(tmp_path: Any, lane: str) 
         assert owner["skills"] == ["visitor"]
     else:
         assert owner["skill_directory"] == str(path / "skills/visitor")
+
+
+def test_mcp_read_requires_the_same_file_caller_and_receipt() -> None:
+    import hashlib
+
+    case = {"id": "mcp-read", "expected": {"contains": ["CEDAR-47"]}}
+    context = {
+        "response": "CEDAR-47",
+        "emitted": True,
+        "user_id": "fixture",
+        "native_steps": {
+            "effects": [{"status": "completed", "tool_name": "mcp_records__read_label"}]
+        },
+    }
+    asset = {
+        "digest": "sha256:" + hashlib.sha256(b"CEDAR-47\n").hexdigest(),
+        "mtime_ns": 100,
+        "size": 9,
+    }
+    observation = {
+        "authenticated_user_sha256": "sha256:" + hashlib.sha256(b"fixture").hexdigest(),
+        "before_asset": asset,
+        "after_asset": asset.copy(),
+        "read_audit": ["read_label"],
+    }
+    assert check_case(case, context, observation) is True
+    assert check_case(case, context, {}) is None
+    assert check_case(case, context, {**observation, "read_audit": []}) is False
+    assert check_case(case, {**context, "user_id": "other"}, observation) is False
+    assert (
+        check_case(
+            case, context, {**observation, "after_asset": {**asset, "mtime_ns": 101}}
+        )
+        is False
+    )
+    assert check_case(case, {**context, "native_steps": {}}, observation) is False

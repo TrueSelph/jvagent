@@ -7,6 +7,7 @@ import argparse
 import json
 import os
 import secrets
+import sys
 from pathlib import Path
 
 import yaml
@@ -26,7 +27,7 @@ def create_fixture(
     fixtures = Path(__file__).resolve().parents[1] / ".planning" / "fixtures"
     declarations = yaml.safe_load((fixtures / "conversation-apps.yaml").read_text())
     selected = declarations[implementation]
-    if group not in {"conversation", "retrieval", "visitor"}:
+    if group not in {"conversation", "retrieval", "visitor", "mcp"}:
         raise ValueError("Unsupported workload fixture group")
     key = dotenv_values(key_env).get("OPENAI_API_KEY")
     dsn = dsn_file.read_text().strip()
@@ -49,6 +50,29 @@ def create_fixture(
             owner.update(skills=[group], auto_start_skills_on_new_user=[group])
         else:
             owner.update(skill_directory=str(skill_dir), model="openai-chat:gpt-4.1")
+    if group == "mcp":
+        fixture = directory / "mcp-fixture"
+        fixture.mkdir()
+        (fixture / "rehearsal.txt").write_text("CEDAR-47\n")
+        (fixture / "reads.log").touch()
+        server = fixture / "server.py"
+        server.write_bytes((fixtures / "workload_mcp_server.py").read_bytes())
+        config: dict[str, object] = {
+            "enabled": True,
+            "sandbox_mode": False,
+            "servers": [
+                {
+                    "name": "records",
+                    "transport": "stdio",
+                    "command": sys.executable,
+                    "args": [str(server)],
+                    "tools": ["read_label"],
+                }
+            ],
+        }
+        if implementation == "native":
+            config["native_read_tools"] = ["mcp_records__read_label"]
+        actions.append({"action": "jvagent/mcp", "context": config})
     if group == "visitor":
         actions.append(
             {
@@ -132,7 +156,7 @@ def main() -> None:
     parser.add_argument("--dsn-file", type=Path, required=True)
     parser.add_argument(
         "--group",
-        choices=("conversation", "retrieval", "visitor"),
+        choices=("conversation", "retrieval", "visitor", "mcp"),
         default="conversation",
     )
     parser.add_argument(

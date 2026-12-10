@@ -8,6 +8,7 @@ come from the isolated workload apps; they must not include production user data
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import re
@@ -37,6 +38,49 @@ def check_case(
             return json.loads(text) == expected["json"]
         except ValueError:
             return False  # Markdown fences are a failure, not stripped away.
+    if case["id"] == "mcp-read":
+        observation = observation or {}
+        before = observation.get("before_asset")
+        after = observation.get("after_asset")
+        reads = observation.get("read_audit")
+        caller = context.get("user_id")
+        if (
+            not isinstance(caller, str)
+            or not caller
+            or not isinstance(observation.get("authenticated_user_sha256"), str)
+            or not isinstance(reads, list)
+            or any(
+                not isinstance(snapshot, dict)
+                or not isinstance(snapshot.get("digest"), str)
+                or not re.fullmatch(r"sha256:[0-9a-f]{64}", snapshot["digest"])
+                or type(snapshot.get("mtime_ns")) is not int
+                or type(snapshot.get("size")) is not int
+                for snapshot in (before, after)
+            )
+        ):
+            return None
+        tool = "mcp_records__read_label"
+        receipts = [
+            effect.get("tool_name")
+            for effect in context.get("native_steps", {}).get("effects", [])
+            if effect.get("status") == "completed"
+        ] + [
+            name
+            for event in context.get("observability_metrics", [])
+            if event.get("event_type") == "orchestrator_activation"
+            for name in event.get("data", {}).get("tools_invoked", [])
+        ]
+        return (
+            before == after
+            and before["digest"]
+            == "sha256:" + hashlib.sha256(b"CEDAR-47\n").hexdigest()
+            and observation["authenticated_user_sha256"]
+            == "sha256:" + hashlib.sha256(caller.encode()).hexdigest()
+            and bool(reads)
+            and all(read == "read_label" for read in reads)
+            and receipts.count(tool) == len(reads)
+            and all(value in text for value in expected["contains"])
+        )
     if case["id"] == "visitor-status":
         observation = observation or {}
         snapshots = [
@@ -98,8 +142,6 @@ def reviewed_comparison(
     manifest: dict[str, Any], implementations: dict[str, Any], review: dict[str, Any]
 ) -> dict[str, Any]:
     """Score only paired, independently reviewed, provider-backed browser turns."""
-    import hashlib
-
     if set(implementations) != {"legacy", "native"}:
         raise ValueError("Comparison requires both frozen workload implementations")
     if not isinstance(review.get("reviewer"), str) or not review["reviewer"].strip():
