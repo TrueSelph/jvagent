@@ -1,22 +1,22 @@
 # Reference workload browser measurements
 
-The [turn records](2026-12-10-workload-browser-sample.json) cover twelve of the twenty scenarios in the [frozen manifest](../fixtures/harness-workload-v1.yaml), with three replicates on each implementation. All 72 browser copies matched the persisted response. Eight scenarios still need fixtures and measurements. Independent quality review and release comparison remain open.
+The [turn records](2026-12-10-workload-browser-sample.json) cover fifteen of the twenty scenarios in the [frozen manifest](../fixtures/harness-workload-v1.yaml), with three replicates on each implementation. All 90 browser copies matched the persisted response. Five scenarios still need fixtures and measurements. Independent quality review and release comparison remain open.
 
-| Observed on all 36 turns per implementation | Base wheel | Native wheel |
+| Observed on all 45 turns per implementation | Base wheel | Native wheel |
 | --- | ---: | ---: |
-| Mechanical checks passed / failed / pending | 17 / 7 / 12 | 24 / 0 / 12 |
-| Browser p95 in seconds, nearest rank | 7.245 | 4.419 |
-| Median tokens per turn | 4,527.0 | 609.0 |
-| Total reported tokens | 241,036 | 32,546 |
-| Recorded model calls | 93 | 59 |
-| Estimated model cost, USD | 0.385745 | 0.071758 |
+| Mechanical checks passed / failed / pending | 22 / 11 / 12 | 33 / 0 / 12 |
+| Browser p95 in seconds, nearest rank | 9.789 | 6.852 |
+| Median tokens per turn | 5,759 | 803 |
+| Total reported tokens | 375,458 | 60,464 |
+| Recorded model calls | 147 | 77 |
+| Estimated model cost, USD | 0.563365 | 0.137458 |
 | Invocations of PageIndex search | 20 | 6 |
 
-The base wheel returned an extra period on each exact READY case. The table includes these failures. Both implementations reported GPT-4.1 and used OpenAI Chat Completions. The base ledger recorded the model alias and the native ledger recorded snapshot gpt-4.1-2025-04-14. Exact resolved model parity still needs provider evidence. All 36 base turns lack an unknown-cost event count. The native ledger recorded zero unknown-cost events.
+The base wheel returned an extra period on each exact READY case. The table includes these failures. Both implementations reported GPT-4.1 and used OpenAI Chat Completions. The base ledger recorded the model alias and the native ledger recorded snapshot gpt-4.1-2025-04-14. Exact resolved model parity still needs provider evidence. All 45 base turns lack an unknown-cost event count. The native ledger recorded zero unknown-cost events.
 
 ## Rehearsal and measurement
 
-- Separate installed [base and native wheels](2026-12-10-reference-harness-cutover.md#installed-wheel-upgrade) served ten disposable PostgreSQL graphs, one per implementation and scenario group. The same jvchat build, admin role, skill body, temperature 0 and output ceiling of 8,192 applied within each group. The JSON records the frontend entry asset digest.
+- Separate installed [base and native wheels](2026-12-10-reference-harness-cutover.md#installed-wheel-upgrade) served twelve disposable PostgreSQL graphs, one per implementation and scenario group. The same jvchat build, admin role, skill body, temperature 0 and output ceiling of 8,192 applied within each group. The JSON records the frontend entry asset digest.
 - The first conversation rehearsal used warm servers for restart-recall and was excluded in full. Its 36 turns consumed an additional 67,882 base and 7,472 native tokens, with USD 0.140012 and 0.016642 in respective estimated costs. Seed document intake and direct search also ran separately. The comparison covers measured turns only.
 - Each group used a new browser context and conversation per implementation and replicate. The order was base/native, native/base, base/native. In the measured conversation cohort, each backend process stopped and a new process became ready immediately before restart-recall. All six restarts retained the original conversation. Session hashes in the turn records link each recall to its seed.
 - An authenticated admin ingested the same two generated Markdown documents on each retrieval app. Both legacy intake receipts reported zero chunks. Authenticated direct search read the stored documents on both implementations. The six native retrieval turns recorded six completed search effects. Legacy activation receipts recorded twenty search invocations.
@@ -25,6 +25,7 @@ The base wheel returned an extra period on each exact READY case. The table incl
 - The MCP fixture exposed one read-only tool backed by a fixed file. All six authenticated turns preserved the file digest, size and modification time. Each native turn returned CEDAR-47 with one completed SDK effect and a matching service read. Each frozen base turn reported the tool unavailable and recorded no read. A separate graph probe confirmed that reloading the base MCP Action yielded no tools until its in-memory server registry was rebuilt.
 - A separate provider-backed browser turn on the repaired PR branch exercised the legacy Orchestrator on a fresh graph. Interaction `n.Interaction.7d94f70845af4fb5b242ed5a` returned CEDAR-47 with one audited read, two model calls, 4,424 tokens and USD 0.004456 estimated cost. Its browser copy matched the persisted response. This verification is outside the frozen comparison. The repair is in `jvagent/action/mcp/mcp_action.py:1144`.
 - In the two-field interview, all twelve browser copies matched the durable replies. Each start opened an empty interview and asked for the full name. Each continuation preserved that session, saved Casey Morgan and asked for the email address. The two replies in each replicate shared the same conversation and interview start time. The preliminary twelve-turn rehearsal used another UI build and consumed 43,306 base tokens (USD 0.069697) and 13,647 native tokens (USD 0.028878). The measured pair used the frozen jvchat entry asset.
+- The nine native research turns fetched and cited the expected fixture sources. The baseline did so on five turns and never retrieved the committee minutes. One baseline turn logged five attempted fetches without a matching successful read audit. The fixed notes, archives and minutes exercise evidence handling with synthetic payloads. Independent quality review remains open.
 - Browser duration runs from submit keydown to the first observed DOM state matching the final assistant message and its visible metadata. The jvchat Copy action supplied the exact response text. Each observation was joined to the persisted Interaction ID and original prompt. See the correlation and review contract in `scripts/report_harness_workload.py:241`.
 
 ## Reproduction and review
@@ -36,6 +37,8 @@ For visitor status, select `--group visitor --match-chat-transport`. In each fre
 For MCP reads, run the fixture builder in an environment with the pinned MCP v2 server SDK and select `--group mcp` for both apps. It copies the same service and file into each graph's app directory. The service accepts no path or caller argument. Record the read audit delta and file digest, size and modification time across each serial turn. After sign-in, correlate the authenticated user with both the Interaction and Conversation owners, and export the subject digest. The reporter compares that digest and the service audit with the persisted caller and execution receipt. See `scripts/setup_conversation_workload.py:53` and `scripts/report_harness_workload.py:41`.
 
 For interview measurement, select `--group interview --match-chat-transport` on both implementations. Submit the start and continuation in the same conversation. After each delivered turn, read the interview type, status, fields and start time from the owning Conversation's persisted context. The reporter checks that snapshot together with the question copied from jvchat. See `scripts/report_harness_workload.py:41`.
+
+For research, select `--group research --match-chat-transport`. Export each turn's new lines from `fetch-audit.log` as `fetch_audit`. The reporter correlates the paths with persisted tool invocations and citations. See `scripts/setup_conversation_workload.py` and `scripts/report_harness_workload.py`.
 
 Run `scripts/report_harness_workload.py` with the manifest, both graph exports and UI observations. An independent reviewer can supply a JSON file with `--review`. Include `reviewer`, `protocol_evidence`, a `transports` object keyed by implementation, and a `verdicts` array. Each verdict binds a boolean success to the implementation, case ID, replicate, Interaction ID and SHA-256 of the persisted response. The reporter requires both implementations' complete adjudications for an optimization comparison and matches successful pairs before comparing latency and tokens. See `scripts/report_harness_workload.py:56`.
 

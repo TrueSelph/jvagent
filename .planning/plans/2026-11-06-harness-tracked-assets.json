@@ -1737,7 +1737,7 @@
       {
         "path": "examples/jvagent_app/agents/jvagent/leadgen_agent/agent.yaml",
         "scope": "app-example",
-        "sha256": "sha256:5dc798112fa28c43975d5a1fdc98446eb910d4c5c794407d2e211e65511411f6",
+        "sha256": "sha256:db88f17119ebe5978ca3f426abdb8a4bfe0edfa7371e9d9213bf6b087f00dcac",
         "agent": "jvagent/leadgen_agent",
         "action_names": [
           "jvagent/orchestrator",
@@ -1748,6 +1748,7 @@
           "jvagent/suggestions",
           "jvagent/intro_interact_action",
           "jvagent/mcp",
+          "jvagent/access_control_action",
           "jvagent/reply",
           "jvagent/openai_lm",
           "jvagent/litellm_lm",
@@ -1763,6 +1764,7 @@
               "lock_active_flow",
               "model",
               "model_action_type",
+              "model_max_tokens",
               "model_temperature",
               "pinned_tools",
               "skills",
@@ -1781,7 +1783,7 @@
           }
         ],
         "tracked_directory_files": 11,
-        "tracked_directory_digest": "sha256:f1dfb228a87a1e2b85f859424d9cf8812ad5ac45a9592937bc21bf8becab5efc"
+        "tracked_directory_digest": "sha256:f829849275d446f854eaff471ddf60d6c1121a8ef7b73062105169622a6b0099"
       },
       {
         "path": "examples/jvagent_app/agents/jvagent/orchestrator_agent/agent.yaml",

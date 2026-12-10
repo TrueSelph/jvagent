@@ -21,6 +21,20 @@ from typing import Any
 import yaml
 
 
+def persisted_tool_receipts(context: dict[str, Any]) -> list[str]:
+    return [
+        effect["tool_name"]
+        for effect in context.get("native_steps", {}).get("effects", [])
+        if effect.get("status") == "completed"
+        and isinstance(effect.get("tool_name"), str)
+    ] + [
+        name
+        for event in context.get("observability_metrics", [])
+        if event.get("event_type") == "orchestrator_activation"
+        for name in event.get("data", {}).get("tools_invoked", [])
+    ]
+
+
 def check_case(
     case: dict[str, Any],
     context: dict[str, Any],
@@ -55,6 +69,24 @@ def check_case(
             and asks_for in question
             and (not starting or "email" not in question)
         )
+    if case.get("group") == "research":
+        reads = (observation or {}).get("fetch_audit")
+        if not isinstance(reads, list) or any(
+            not isinstance(url, str) for url in reads
+        ):
+            return None
+        required_sources = expected.get("fetch_urls")
+        if not required_sources:
+            return None
+        return (
+            set(reads) == set(required_sources)
+            and persisted_tool_receipts(context).count("web_fetch__fetch") == len(reads)
+            and all(url in text for url in required_sources)
+            and all(
+                value.casefold() in text.casefold()
+                for value in expected.get("contains", [])
+            )
+        )
     if case["id"] == "mcp-read":
         observation = observation or {}
         before = observation.get("before_asset")
@@ -77,16 +109,6 @@ def check_case(
         ):
             return None
         tool = "mcp_records__read_label"
-        receipts = [
-            effect.get("tool_name")
-            for effect in context.get("native_steps", {}).get("effects", [])
-            if effect.get("status") == "completed"
-        ] + [
-            name
-            for event in context.get("observability_metrics", [])
-            if event.get("event_type") == "orchestrator_activation"
-            for name in event.get("data", {}).get("tools_invoked", [])
-        ]
         return (
             before == after
             and before["digest"]
@@ -95,7 +117,7 @@ def check_case(
             == "sha256:" + hashlib.sha256(caller.encode()).hexdigest()
             and bool(reads)
             and all(read == "read_label" for read in reads)
-            and receipts.count(tool) == len(reads)
+            and persisted_tool_receipts(context).count(tool) == len(reads)
             and all(value in text for value in expected["contains"])
         )
     if case["id"] == "visitor-status":

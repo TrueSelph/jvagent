@@ -14,6 +14,7 @@ from typing import Any
 
 import yaml
 
+from jvagent.cli.harness_migration_consumers import review_reference_consumers
 from jvagent.cli.harness_migration_skills import (
     migrate_skill_selection,
     model_service_references,
@@ -343,6 +344,7 @@ def _plan_model_service(
     retire_vision: bool,
     retire_unused_services: Sequence[str],
     report: dict[str, Any],
+    reviewed_consumers: set[str],
 ) -> tuple[str, bool, float | int | None]:
     blockers = report["blockers"]
     services = [a for a in actions if a.get("action") in _MODEL_SERVICES]
@@ -370,7 +372,8 @@ def _plan_model_service(
             {
                 action["action"]
                 for action in actions
-                if action["action"] not in _REVIEWED_CONSUMERS | _MODEL_SERVICES
+                if action["action"]
+                not in _REVIEWED_CONSUMERS | _MODEL_SERVICES | reviewed_consumers
                 and not (
                     action["action"] == "jvagent/suggestions"
                     and "jvagent/suggestions.native_model" in report["mappings"]
@@ -920,7 +923,9 @@ def plan_harness_migration(
     intro = _migrate_intro(actions, context, report)
     _migrate_pageindex_profile(actions, pageindex_model, report)
     _review_page_context(actions, context, report)
-    retire_vision = migrate_vision(context, actions, report)
+    reviewed_consumers = review_reference_consumers(root, source.parent, actions)
+    report["reviewed_app_model_service_consumers"] = sorted(reviewed_consumers)
+    retire_vision = migrate_vision(context, actions, report, reviewed_consumers)
     tier = context.get("tool_tier", "standard")
     clock_actions = [a for a in actions if a["action"] == "jvagent/agent_utils"]
     add_clock = False
@@ -993,7 +998,13 @@ def plan_harness_migration(
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", bare):
             blockers.append("Model declaration requires an explicit provider migration")
     selected_service, retired_service, service_timeout = _plan_model_service(
-        actions, context, model_action, retire_vision, retire_unused_services, report
+        actions,
+        context,
+        model_action,
+        retire_vision,
+        retire_unused_services,
+        report,
+        reviewed_consumers,
     )
     target: dict[str, Any] = {
         k: copy.deepcopy(context[k]) for k in _DIRECT if k in context

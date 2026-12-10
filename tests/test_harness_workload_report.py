@@ -381,3 +381,30 @@ def test_interview_checks_require_persisted_fields_and_the_next_question() -> No
     ctx["response"] = "What is your email address?"
     assert not check_case(case, ctx, obs)
     assert check_case(case, ctx, {"interview_session": {**session, "fields": fields}})
+
+
+def test_research_requires_source_audit_receipt_and_citation() -> None:
+    from scripts.report_harness_workload import check_case
+
+    url = "https://fixtures.example.test/service/interval"
+    case = {
+        "id": "research-extraction",
+        "group": "research",
+        "expected": {"fetch_urls": [url], "contains": ["240", "operating hours"]},
+    }
+    context = {
+        "emitted": True,
+        "response": f"Inspect every 240 operating hours. {url}",
+        "native_steps": {
+            "effects": [{"status": "completed", "tool_name": "web_fetch__fetch"}]
+        },
+    }
+    assert check_case(case, context) is None
+    assert check_case(case, context, {"fetch_audit": [url]})
+    assert not check_case(case, context, {"fetch_audit": []})
+    assert not check_case(case, context, {"fetch_audit": [url, url]})
+    assert not check_case(
+        case,
+        {**context, "response": "Inspect every 240 operating hours."},
+        {"fetch_audit": [url]},
+    )

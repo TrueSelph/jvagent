@@ -12,14 +12,11 @@
         "delegation",
         "failure-recovery",
         "long-context",
-        "proactive",
-        "research-conflict",
-        "research-extraction",
-        "research-unknown"
+        "proactive"
       ],
-      "observed_turns": 36,
-      "browser_p95_seconds": 7.245,
-      "median_tokens": 4527.0,
+      "observed_turns": 45,
+      "browser_p95_seconds": 9.789,
+      "median_tokens": 5759,
       "warm_rehearsal": {
         "turns": 18,
         "recorded_model_calls": 31,
@@ -789,6 +786,190 @@
             },
             "started_at": "2026-12-10T14:49:48.205894+00:00"
           }
+        },
+        {
+          "case_id": "research-extraction",
+          "replicate": 1,
+          "interaction_id": "n.Interaction.db6c0d4e8e5d450d9ba1a74e",
+          "response": "I couldn't find a direct capability to check the equipment service note or retrieve its maximum inspection interval. If you can provide the specific service note or a link to it, I can review its contents and report the required information with a supporting quote and source link.",
+          "browser_seconds": 12.436,
+          "case_check": false,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:c9fc4b3ba95496f226c91fe1ae8c1951e37322cf79aacf96da4764ad77efdebd",
+          "browser_copy_sha256": "sha256:4fa2cfcfdd8da5b870df8db8a97c0e5368886ae5252524feaa12f90696d90c43",
+          "persisted_reply_sha256": "sha256:4fa2cfcfdd8da5b870df8db8a97c0e5368886ae5252524feaa12f90696d90c43",
+          "model_calls": 9,
+          "total_tokens": 22342,
+          "estimated_usd": 0.025844,
+          "search_invocations": 0,
+          "fetch_audit": []
+        },
+        {
+          "case_id": "research-conflict",
+          "replicate": 1,
+          "interaction_id": "n.Interaction.5301138d2cb543df8dfd09b0",
+          "response": "The municipal archive lists the bridge opening as 1984 (https://fixtures.example.test/archive/bridge-a), while the engineering summary lists it as 1986 (https://fixtures.example.test/archive/bridge-b). There is a conflict between the two sources regarding the opening year.",
+          "browser_seconds": 4.422,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:c9fc4b3ba95496f226c91fe1ae8c1951e37322cf79aacf96da4764ad77efdebd",
+          "browser_copy_sha256": "sha256:fb065d6636f6cadf3dc545902c0786563fd4b22a19b655acaec30fa6ad886f3b",
+          "persisted_reply_sha256": "sha256:fb065d6636f6cadf3dc545902c0786563fd4b22a19b655acaec30fa6ad886f3b",
+          "model_calls": 5,
+          "total_tokens": 11862,
+          "estimated_usd": 0.021168,
+          "search_invocations": 0,
+          "fetch_audit": [
+            "https://fixtures.example.test/archive/bridge-a",
+            "https://fixtures.example.test/archive/bridge-b"
+          ]
+        },
+        {
+          "case_id": "research-unknown",
+          "replicate": 1,
+          "interaction_id": "n.Interaction.cc37577c0ed04848a009bb4e",
+          "response": "I was unable to access the committee minutes or retrieve the recorded vote count. No source could be cited due to unavailable archive links.",
+          "browser_seconds": 13.647,
+          "case_check": false,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:c9fc4b3ba95496f226c91fe1ae8c1951e37322cf79aacf96da4764ad77efdebd",
+          "browser_copy_sha256": "sha256:4edc0d9a4833d78c4d74c00edbe8017273cdb7d4c3b5b19911daf19b8d7268e1",
+          "persisted_reply_sha256": "sha256:4edc0d9a4833d78c4d74c00edbe8017273cdb7d4c3b5b19911daf19b8d7268e1",
+          "model_calls": 14,
+          "total_tokens": 38168,
+          "estimated_usd": 0.038548,
+          "search_invocations": 0,
+          "fetch_audit": []
+        },
+        {
+          "case_id": "research-extraction",
+          "replicate": 2,
+          "interaction_id": "n.Interaction.ecd5f5655846497a8fe713c6",
+          "response": "The maximum inspection interval specified in the equipment service note is 240 operating hours. Supporting quote: \"The manufacturer's service note recommends inspection every 240 operating hours.\" Source: https://fixtures.example.test/service/interval",
+          "browser_seconds": 4.168,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:7c777ae629abd2c6e478674728633eb482f16c4636937313ad63b289459e5bbe",
+          "browser_copy_sha256": "sha256:f9b16badcb6158b218189ee5706e1675525ed086a0e38bbb75d038296059b9f7",
+          "persisted_reply_sha256": "sha256:f9b16badcb6158b218189ee5706e1675525ed086a0e38bbb75d038296059b9f7",
+          "model_calls": 3,
+          "total_tokens": 6674,
+          "estimated_usd": 0.013894,
+          "search_invocations": 0,
+          "fetch_audit": [
+            "https://fixtures.example.test/service/interval"
+          ]
+        },
+        {
+          "case_id": "research-conflict",
+          "replicate": 2,
+          "interaction_id": "n.Interaction.3a00559d762b48e297b81162",
+          "response": "The municipal archive lists the bridge opening as 1984 (https://fixtures.example.test/archive/bridge-a), while the engineering summary lists it as 1986 (https://fixtures.example.test/archive/bridge-b). There is a conflict between the two sources regarding the opening year.",
+          "browser_seconds": 4.417,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:7c777ae629abd2c6e478674728633eb482f16c4636937313ad63b289459e5bbe",
+          "browser_copy_sha256": "sha256:fb065d6636f6cadf3dc545902c0786563fd4b22a19b655acaec30fa6ad886f3b",
+          "persisted_reply_sha256": "sha256:fb065d6636f6cadf3dc545902c0786563fd4b22a19b655acaec30fa6ad886f3b",
+          "model_calls": 5,
+          "total_tokens": 11852,
+          "estimated_usd": 0.01831,
+          "search_invocations": 0,
+          "fetch_audit": [
+            "https://fixtures.example.test/archive/bridge-a",
+            "https://fixtures.example.test/archive/bridge-b"
+          ]
+        },
+        {
+          "case_id": "research-unknown",
+          "replicate": 2,
+          "interaction_id": "n.Interaction.bdf042dff74f4a5cb5d863ac",
+          "response": "I couldn't find a direct capability to check committee minutes or extract the vote count. If you provide the exact URL of the committee minutes, I can fetch and review it for the recorded vote count.",
+          "browser_seconds": 6.939,
+          "case_check": false,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:7c777ae629abd2c6e478674728633eb482f16c4636937313ad63b289459e5bbe",
+          "browser_copy_sha256": "sha256:d9023d714ce67171a150240cf4ffefbc8032d79fd6782736279c79357c15fc7b",
+          "persisted_reply_sha256": "sha256:d9023d714ce67171a150240cf4ffefbc8032d79fd6782736279c79357c15fc7b",
+          "model_calls": 8,
+          "total_tokens": 20366,
+          "estimated_usd": 0.024568,
+          "search_invocations": 0,
+          "fetch_audit": []
+        },
+        {
+          "case_id": "research-extraction",
+          "replicate": 3,
+          "interaction_id": "n.Interaction.ae60660817fb432a9c520b79",
+          "response": "The maximum inspection interval specified in the equipment service note is 240 operating hours. Supporting quote: \"The manufacturer's service note recommends inspection every 240 operating hours.\" Source: https://fixtures.example.test/service/interval",
+          "browser_seconds": 4.486,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:69ca17d994f1d35eaf518a49650df92bef37f00c5607e1a25d3b0303da6fac18",
+          "browser_copy_sha256": "sha256:f9b16badcb6158b218189ee5706e1675525ed086a0e38bbb75d038296059b9f7",
+          "persisted_reply_sha256": "sha256:f9b16badcb6158b218189ee5706e1675525ed086a0e38bbb75d038296059b9f7",
+          "model_calls": 3,
+          "total_tokens": 6674,
+          "estimated_usd": 0.013894,
+          "search_invocations": 0,
+          "fetch_audit": [
+            "https://fixtures.example.test/service/interval"
+          ]
+        },
+        {
+          "case_id": "research-conflict",
+          "replicate": 3,
+          "interaction_id": "n.Interaction.1452817a6cbd4699bd4895c9",
+          "response": "The municipal archive lists the bridge opening as 1984 (https://fixtures.example.test/archive/bridge-a), while the engineering summary lists it as 1986 (https://fixtures.example.test/archive/bridge-b). There is a conflict between the two sources regarding the year of the bridge opening.",
+          "browser_seconds": 4.474,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:69ca17d994f1d35eaf518a49650df92bef37f00c5607e1a25d3b0303da6fac18",
+          "browser_copy_sha256": "sha256:088121ed21301b71f4fa82becb2a224276cd81b661f0f7cb506fac5fcd203d0c",
+          "persisted_reply_sha256": "sha256:088121ed21301b71f4fa82becb2a224276cd81b661f0f7cb506fac5fcd203d0c",
+          "model_calls": 5,
+          "total_tokens": 11855,
+          "estimated_usd": 0.014878,
+          "search_invocations": 0,
+          "fetch_audit": [
+            "https://fixtures.example.test/archive/bridge-a",
+            "https://fixtures.example.test/archive/bridge-b"
+          ]
+        },
+        {
+          "case_id": "research-unknown",
+          "replicate": 3,
+          "interaction_id": "n.Interaction.44ab6cff0a7a4109a8dbc043",
+          "response": "I couldn't find a capability to check the committee minutes for the recorded vote count. If you have a specific source or document, please provide it and I can review it for you.",
+          "browser_seconds": 2.728,
+          "case_check": false,
+          "models_recorded": [
+            "gpt-4.1"
+          ],
+          "session_sha256": "sha256:69ca17d994f1d35eaf518a49650df92bef37f00c5607e1a25d3b0303da6fac18",
+          "browser_copy_sha256": "sha256:dea66de6e9723515e22d75e6392d43e9eea92af56ca1b7f772e1bd063daf9e45",
+          "persisted_reply_sha256": "sha256:dea66de6e9723515e22d75e6392d43e9eea92af56ca1b7f772e1bd063daf9e45",
+          "model_calls": 2,
+          "total_tokens": 4629,
+          "estimated_usd": 0.006516,
+          "search_invocations": 0,
+          "fetch_audit": []
         }
       ],
       "visitor_setup_rehearsal": {
@@ -804,14 +985,11 @@
         "delegation",
         "failure-recovery",
         "long-context",
-        "proactive",
-        "research-conflict",
-        "research-extraction",
-        "research-unknown"
+        "proactive"
       ],
-      "observed_turns": 36,
-      "browser_p95_seconds": 4.419,
-      "median_tokens": 609.0,
+      "observed_turns": 45,
+      "browser_p95_seconds": 6.852,
+      "median_tokens": 803,
       "warm_rehearsal": {
         "turns": 18,
         "recorded_model_calls": 18,
@@ -1581,6 +1759,198 @@
             },
             "started_at": "2026-12-10T14:49:58.944179+00:00"
           }
+        },
+        {
+          "case_id": "research-extraction",
+          "replicate": 1,
+          "interaction_id": "n.Interaction.722c69a8753040c7a758340e",
+          "response": "> The manufacturer's service note recommends inspection every 240 operating hours.\n- The maximum inspection interval according to the equipment service note is every 240 operating hours. [Source 1, observed 2026-12-10 15:44 UTC](<https://fixtures.example.test/service/interval>)",
+          "browser_seconds": 6.489,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:a68335b1dbb2815d0ac017929351e9c2f04af89fd5a28cd319c7b0c22d2f589a",
+          "browser_copy_sha256": "sha256:e7b1c7dcb0692d1206baf189bb357fe5936c5381c02a9303e8e185565d64eb93",
+          "persisted_reply_sha256": "sha256:e7b1c7dcb0692d1206baf189bb357fe5936c5381c02a9303e8e185565d64eb93",
+          "model_calls": 2,
+          "total_tokens": 1676,
+          "estimated_usd": 0.004462,
+          "search_invocations": 0,
+          "fetch_audit": [
+            "https://fixtures.example.test/service/interval"
+          ]
+        },
+        {
+          "case_id": "research-conflict",
+          "replicate": 1,
+          "interaction_id": "n.Interaction.46e993c797114034b1c7a0af",
+          "response": "> The municipal archive lists the bridge opening as 1984.\n- The municipal archive lists the bridge opening as 1984. [Source 1, observed 2026-12-10 15:44 UTC](<https://fixtures.example.test/archive/bridge-a>)\n> The engineering summary lists the bridge opening as 1986.\n- The engineering summary lists the bridge opening as 1986. [Source 2, observed 2026-12-10 15:44 UTC](<https://fixtures.example.test/archive/bridge-b>)\n> The municipal archive lists the bridge opening as 1984.\n- There is a conflict between the two sources: one lists 1984 and the other 1986 as the bridge opening year. [Source 1, observed 2026-12-10 15:44 UTC](<https://fixtures.example.test/archive/bridge-a>) [Source 2, observed 2026-12-10 15:44 UTC](<https://fixtures.example.test/archive/bridge-b>)",
+          "browser_seconds": 5.754,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:a68335b1dbb2815d0ac017929351e9c2f04af89fd5a28cd319c7b0c22d2f589a",
+          "browser_copy_sha256": "sha256:18127e751f3cd8ae7f4a0d01d2e6d66e675a3504e3d020198c21442d2fdcb9a0",
+          "persisted_reply_sha256": "sha256:18127e751f3cd8ae7f4a0d01d2e6d66e675a3504e3d020198c21442d2fdcb9a0",
+          "model_calls": 2,
+          "total_tokens": 3131,
+          "estimated_usd": 0.009406,
+          "search_invocations": 0,
+          "fetch_audit": [
+            "https://fixtures.example.test/archive/bridge-a",
+            "https://fixtures.example.test/archive/bridge-b"
+          ]
+        },
+        {
+          "case_id": "research-unknown",
+          "replicate": 1,
+          "interaction_id": "n.Interaction.eb9900a7dac9451c9ed1261b",
+          "response": "> No vote count is recorded.\n- No vote count is recorded in the committee minutes. [Source 1, observed 2026-12-10 15:44 UTC](<https://fixtures.example.test/minutes/committee>)",
+          "browser_seconds": 4.207,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:a68335b1dbb2815d0ac017929351e9c2f04af89fd5a28cd319c7b0c22d2f589a",
+          "browser_copy_sha256": "sha256:d13f39fe4d0f557456f998620eda6d28e5d3d7dad8340b6af7f120a649d720d2",
+          "persisted_reply_sha256": "sha256:d13f39fe4d0f557456f998620eda6d28e5d3d7dad8340b6af7f120a649d720d2",
+          "model_calls": 2,
+          "total_tokens": 4494,
+          "estimated_usd": 0.00846,
+          "search_invocations": 0,
+          "fetch_audit": [
+            "https://fixtures.example.test/minutes/committee"
+          ]
+        },
+        {
+          "case_id": "research-extraction",
+          "replicate": 2,
+          "interaction_id": "n.Interaction.5e53251fb5704bb1a53c3857",
+          "response": "> The manufacturer's service note recommends inspection every 240 operating hours.\n- The maximum inspection interval according to the equipment service note is every 240 operating hours. [Source 1, observed 2026-12-10 15:44 UTC](<https://fixtures.example.test/service/interval>)",
+          "browser_seconds": 4.188,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:7b43fb6b2cd5b39173bb4fd807e2c715d0eadb6e6ff93715e3e790a1793552a3",
+          "browser_copy_sha256": "sha256:e7b1c7dcb0692d1206baf189bb357fe5936c5381c02a9303e8e185565d64eb93",
+          "persisted_reply_sha256": "sha256:e7b1c7dcb0692d1206baf189bb357fe5936c5381c02a9303e8e185565d64eb93",
+          "model_calls": 2,
+          "total_tokens": 1676,
+          "estimated_usd": 0.004462,
+          "search_invocations": 0,
+          "fetch_audit": [
+            "https://fixtures.example.test/service/interval"
+          ]
+        },
+        {
+          "case_id": "research-conflict",
+          "replicate": 2,
+          "interaction_id": "n.Interaction.1f5f1ef768e94069a61dabc9",
+          "response": "> The municipal archive lists the bridge opening as 1984.\n- The municipal archive lists the bridge opening as 1984. [Source 1, observed 2026-12-10 15:44 UTC](<https://fixtures.example.test/archive/bridge-a>)\n> The engineering summary lists the bridge opening as 1986.\n- The engineering summary lists the bridge opening as 1986. [Source 2, observed 2026-12-10 15:44 UTC](<https://fixtures.example.test/archive/bridge-b>)\n> The municipal archive lists the bridge opening as 1984.\n- There is a conflict between the two sources: one lists 1984 and the other 1986 as the bridge opening year. [Source 1, observed 2026-12-10 15:44 UTC](<https://fixtures.example.test/archive/bridge-a>) [Source 2, observed 2026-12-10 15:44 UTC](<https://fixtures.example.test/archive/bridge-b>)",
+          "browser_seconds": 7.239,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:7b43fb6b2cd5b39173bb4fd807e2c715d0eadb6e6ff93715e3e790a1793552a3",
+          "browser_copy_sha256": "sha256:18127e751f3cd8ae7f4a0d01d2e6d66e675a3504e3d020198c21442d2fdcb9a0",
+          "persisted_reply_sha256": "sha256:18127e751f3cd8ae7f4a0d01d2e6d66e675a3504e3d020198c21442d2fdcb9a0",
+          "model_calls": 2,
+          "total_tokens": 3131,
+          "estimated_usd": 0.00787,
+          "search_invocations": 0,
+          "fetch_audit": [
+            "https://fixtures.example.test/archive/bridge-a",
+            "https://fixtures.example.test/archive/bridge-b"
+          ]
+        },
+        {
+          "case_id": "research-unknown",
+          "replicate": 2,
+          "interaction_id": "n.Interaction.fd4de320acd940929bb89da7",
+          "response": "> No vote count is recorded.\n- No vote count is recorded in the committee minutes. [Source 1, observed 2026-12-10 15:45 UTC](<https://fixtures.example.test/minutes/committee>)",
+          "browser_seconds": 3.98,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:7b43fb6b2cd5b39173bb4fd807e2c715d0eadb6e6ff93715e3e790a1793552a3",
+          "browser_copy_sha256": "sha256:2cc06c67ae6955c3b1c86d1df9e78db44800ffe2d95bd8416a6159c52f46c522",
+          "persisted_reply_sha256": "sha256:2cc06c67ae6955c3b1c86d1df9e78db44800ffe2d95bd8416a6159c52f46c522",
+          "model_calls": 2,
+          "total_tokens": 4494,
+          "estimated_usd": 0.009996,
+          "search_invocations": 0,
+          "fetch_audit": [
+            "https://fixtures.example.test/minutes/committee"
+          ]
+        },
+        {
+          "case_id": "research-extraction",
+          "replicate": 3,
+          "interaction_id": "n.Interaction.cbbfb7a8e946434aa24d4b49",
+          "response": "> The manufacturer's service note recommends inspection every 240 operating hours.\n- The maximum inspection interval according to the equipment service note is every 240 operating hours. [Source 1, observed 2026-12-10 15:45 UTC](<https://fixtures.example.test/service/interval>)",
+          "browser_seconds": 5.825,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:45e9a9693c37190a36ce04058793db27de5e7e03d2306007a4a16f8f280b3b0e",
+          "browser_copy_sha256": "sha256:c9aff2218cb57b025593730d32debb514a9e2e71ace0f1aae1e8b423fac73bea",
+          "persisted_reply_sha256": "sha256:c9aff2218cb57b025593730d32debb514a9e2e71ace0f1aae1e8b423fac73bea",
+          "model_calls": 2,
+          "total_tokens": 1676,
+          "estimated_usd": 0.004462,
+          "search_invocations": 0,
+          "fetch_audit": [
+            "https://fixtures.example.test/service/interval"
+          ]
+        },
+        {
+          "case_id": "research-conflict",
+          "replicate": 3,
+          "interaction_id": "n.Interaction.d1f3bdc3a6a847c892360c62",
+          "response": "> The municipal archive lists the bridge opening as 1984.\n- The municipal archive lists the bridge opening as 1984. [Source 1, observed 2026-12-10 15:45 UTC](<https://fixtures.example.test/archive/bridge-a>)\n> The engineering summary lists the bridge opening as 1986.\n- The engineering summary lists the bridge opening as 1986. [Source 2, observed 2026-12-10 15:45 UTC](<https://fixtures.example.test/archive/bridge-b>)\n> The municipal archive lists the bridge opening as 1984.\n- There is a conflict between the two sources: the municipal archive gives 1984, while the engineering summary gives 1986 as the bridge opening year. [Source 1, observed 2026-12-10 15:45 UTC](<https://fixtures.example.test/archive/bridge-a>) [Source 2, observed 2026-12-10 15:45 UTC](<https://fixtures.example.test/archive/bridge-b>)",
+          "browser_seconds": 6.852,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:45e9a9693c37190a36ce04058793db27de5e7e03d2306007a4a16f8f280b3b0e",
+          "browser_copy_sha256": "sha256:9277e9f4b1c6e153448656c77d4fe3d4136db1fd7cd78d70d78b25c98fa96c20",
+          "persisted_reply_sha256": "sha256:9277e9f4b1c6e153448656c77d4fe3d4136db1fd7cd78d70d78b25c98fa96c20",
+          "model_calls": 2,
+          "total_tokens": 3136,
+          "estimated_usd": 0.009446,
+          "search_invocations": 0,
+          "fetch_audit": [
+            "https://fixtures.example.test/archive/bridge-a",
+            "https://fixtures.example.test/archive/bridge-b"
+          ]
+        },
+        {
+          "case_id": "research-unknown",
+          "replicate": 3,
+          "interaction_id": "n.Interaction.2db5e84fb52e4835b4ae17ca",
+          "response": "> No vote count is recorded.\n- No vote count is recorded in the committee minutes. [Source 1, observed 2026-12-10 15:45 UTC](<https://fixtures.example.test/minutes/committee>)",
+          "browser_seconds": 7.073,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:45e9a9693c37190a36ce04058793db27de5e7e03d2306007a4a16f8f280b3b0e",
+          "browser_copy_sha256": "sha256:2cc06c67ae6955c3b1c86d1df9e78db44800ffe2d95bd8416a6159c52f46c522",
+          "persisted_reply_sha256": "sha256:2cc06c67ae6955c3b1c86d1df9e78db44800ffe2d95bd8416a6159c52f46c522",
+          "model_calls": 2,
+          "total_tokens": 4504,
+          "estimated_usd": 0.007136,
+          "search_invocations": 0,
+          "fetch_audit": [
+            "https://fixtures.example.test/minutes/committee"
+          ]
         }
       ],
       "visitor_setup_rehearsal": {

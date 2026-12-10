@@ -76,7 +76,9 @@ async def test_sdk_delegate_tool_deadline_cancels_child_without_pending_parent_e
         instructions="Delegate.",
         step_store=store,
         conversation_id="session",
-        tool_timeout_seconds=0.2,
+        # Leave time for the persisted child run to reach the model on CI.
+        # This assertion exercises cancellation in flight, including its finalizer.
+        tool_timeout_seconds=2.0,
         delegates=[
             {"name": "reader", "description": "Read", "skill_directory": str(directory)}
         ],

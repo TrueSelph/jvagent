@@ -27,7 +27,14 @@ def create_fixture(
     fixtures = Path(__file__).resolve().parents[1] / ".planning" / "fixtures"
     declarations = yaml.safe_load((fixtures / "conversation-apps.yaml").read_text())
     selected = declarations[implementation]
-    if group not in {"conversation", "retrieval", "visitor", "mcp", "interview"}:
+    if group not in {
+        "conversation",
+        "retrieval",
+        "visitor",
+        "mcp",
+        "interview",
+        "research",
+    }:
         raise ValueError("Unsupported workload fixture group")
     key = dotenv_values(key_env).get("OPENAI_API_KEY")
     dsn = dsn_file.read_text().strip()
@@ -73,6 +80,59 @@ def create_fixture(
         if implementation == "native":
             config["native_read_tools"] = ["mcp_records__read_label"]
         actions.append({"action": "jvagent/mcp", "context": config})
+    if group == "research":
+        plugin = agent_dir / "actions" / "contrib" / "research_fixture"
+        plugin.mkdir(parents=True)
+        (plugin / "info.yaml").write_text(
+            yaml.safe_dump(
+                {
+                    "package": {
+                        "name": "contrib/research_fixture",
+                        "author": "local QA",
+                        "archetype": "ResearchFixtureAction",
+                        "version": "1.0.0",
+                        "meta": {
+                            "title": "Research fixture",
+                            "description": "Provides fixed rehearsal sources",
+                            "group": "contrib",
+                            "type": "action",
+                        },
+                    }
+                }
+            )
+        )
+        (plugin / "__init__.py").write_text(
+            "from .research_fixture_action import ResearchFixtureAction\n"
+        )
+        (plugin / "research_fixture_action.py").write_bytes(
+            (fixtures / "workload_research_action.py").read_bytes()
+        )
+        workload = yaml.safe_load((fixtures / "harness-workload-v1.yaml").read_text())
+        data = workload["fixtures"]
+        sources = {
+            "service/interval": ("Equipment service note", data["fixed-service-note"]),
+            "archive/bridge-a": ("Municipal archive", data["fixed-bridge-archives"][0]),
+            "archive/bridge-b": (
+                "Engineering summary",
+                data["fixed-bridge-archives"][1],
+            ),
+            "minutes/committee": ("Committee minutes", data["fixed-committee-minutes"]),
+        }
+        (plugin / "sources.json").write_text(
+            json.dumps(
+                {
+                    f"https://fixtures.example.test/{path}": {
+                        "title": title,
+                        "excerpt": excerpt,
+                    }
+                    for path, (title, excerpt) in sources.items()
+                }
+            )
+        )
+        (directory / "fetch-audit.log").touch()
+        actions.append(
+            {"action": "contrib/research_fixture", "context": {"enabled": True}}
+        )
     if group == "interview":
         actions.append({"action": "jvagent/interview", "context": {"enabled": True}})
     if group == "visitor":
@@ -158,7 +218,14 @@ def main() -> None:
     parser.add_argument("--dsn-file", type=Path, required=True)
     parser.add_argument(
         "--group",
-        choices=("conversation", "retrieval", "visitor", "mcp", "interview"),
+        choices=(
+            "conversation",
+            "retrieval",
+            "visitor",
+            "mcp",
+            "interview",
+            "research",
+        ),
         default="conversation",
     )
     parser.add_argument(

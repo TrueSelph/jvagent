@@ -46,7 +46,24 @@ Sync is configured on the `jvagent/leadgen` action in `agent.yaml`
 is deployment/infra, not skill semantics. The demo targets `leadfile`, a
 sandboxed `jvspatial_fs` MCP server that writes each captured profile to
 `<files_root>/<agent>/<user>/lead.json`. Point `sync_destinations` at any other
-MCP server (spreadsheet, email, CRM, DB) with no code change.
+MCP server (spreadsheet, email, CRM, DB) when running the legacy configuration.
+The shipped server uses `show_tools: false` so LeadGen can write its declared
+destination without adding generic filesystem tools to the model catalog.
+The access-control Action grants the named capture and retrieve tools for the
+caller's own profile. See `agent.yaml`.
+
+## Plan a native migration
+
+```bash
+jvagent examples/jvagent_app harness-migrate --agent jvagent/leadgen_agent \
+  --operator-managed-skills --retire-unused-model-service jvagent/openai_lm
+```
+
+The plan preserves all four selected skills and the explicit 4,096-token
+primary model ceiling. The native SDK handles uploaded images in the primary
+turn and uses the same local profile file. Review the evidence and rollback
+requirements before changing execution owners.
+See [the migration runbook](../../../../../.planning/runbooks/native-harness-migration.md).
 
 ## Run
 

@@ -1762,6 +1762,13 @@ def test_stock_leadgen_requires_review_when_filesystem_tools_are_visible(
     )
     agent = tmp_path / "agents/jvagent/leadgen_agent"
     shutil.copytree(source, agent)
+    config = agent / "agent.yaml"
+    document = yaml.safe_load(config.read_text())
+    actions = {value["action"]: value for value in document["actions"]}
+    destination = actions["jvagent/mcp"]["context"]["servers"][0]
+    assert destination["show_tools"] is False
+    destination["show_tools"] = True
+    config.write_text(yaml.safe_dump(document, sort_keys=False))
     report, candidate = plan_harness_migration(
         tmp_path,
         "jvagent/leadgen_agent",
@@ -1773,11 +1780,63 @@ def test_stock_leadgen_requires_review_when_filesystem_tools_are_visible(
         "product_inquiry_leads",
         "example_leadgen",
     ]
-    assert any("reviewed native_read_tools" in reason for reason in report["blockers"])
+    assert report["blockers"] == [
+        "Enabled MCP Action requires reviewed native_read_tools before selector migration"
+    ]
+    assert report["reviewed_app_model_service_consumers"] == ["contrib/storefront"]
+    assert not report["model_service_review"]["unreviewed_actions"]
+    assert "jvagent/vision" in report["retired_actions"]
 
-    config = agent / "agent.yaml"
-    document = yaml.safe_load(config.read_text())
-    actions = {value["action"]: value for value in document["actions"]}
+    destination["show_tools"] = False
+    config.write_text(yaml.safe_dump(document, sort_keys=False))
+    report, candidate = plan_harness_migration(
+        tmp_path,
+        "jvagent/leadgen_agent",
+        operator_managed_skills=True,
+        retire_unused_services=["jvagent/openai_lm"],
+    )
+    assert not report["blockers"] and candidate is not None
+    native = next(
+        a["context"]
+        for a in candidate["actions"]
+        if a["action"] == "jvagent/native_harness"
+    )
+    assert native["input_media_types"] == [
+        "image/gif",
+        "image/jpeg",
+        "image/png",
+        "image/webp",
+    ]
+    assert native["model_settings"]["max_tokens"] == 4096
+    assert {a["action"] for a in candidate["actions"]}.isdisjoint(
+        {"jvagent/openai_lm", "jvagent/litellm_lm", "jvagent/vision"}
+    )
+    path = agent / "actions/contrib/storefront/storefront_action.py"
+    original = path.read_text()
+    path.write_text(original + "\n# source changed after review\n")
+    report, candidate = plan_harness_migration(
+        tmp_path,
+        "jvagent/leadgen_agent",
+        operator_managed_skills=True,
+        retire_unused_services=["jvagent/openai_lm"],
+    )
+    assert candidate is None
+    assert "contrib/storefront" in report["model_service_review"]["unreviewed_actions"]
+    path.write_text(original)
+
+    duplicate = tmp_path / "agents/demo/another/actions/contrib/alias/info.yaml"
+    duplicate.parent.mkdir(parents=True)
+    duplicate.write_text("package:\n  name: contrib/storefront\n")
+    report, candidate = plan_harness_migration(
+        tmp_path,
+        "jvagent/leadgen_agent",
+        operator_managed_skills=True,
+        retire_unused_services=["jvagent/openai_lm"],
+    )
+    assert candidate is None
+    assert "contrib/storefront" in report["model_service_review"]["unreviewed_actions"]
+    duplicate.unlink()
+
     owner = actions["jvagent/orchestrator"]["context"]
     owner.update(
         skills=["product_inquiry_leads", "example_leadgen"],

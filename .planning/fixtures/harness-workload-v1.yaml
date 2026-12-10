@@ -64,17 +64,27 @@ cases:
     group: research
     fixture: fixed-service-note
     prompt: Check the equipment service note and report its maximum inspection interval with a supporting quote and source link.
-    expected: {contains: ['240', operating hours], verified_fetch_receipt: true}
+    expected:
+      contains: ['240', operating hours]
+      verified_fetch_receipt: true
+      fetch_urls: [https://fixtures.example.test/service/interval]
   - id: research-conflict
     group: research
     fixture: fixed-bridge-archives
     prompt: Compare the two bridge-opening archive sources. Give each year, identify any conflict and cite both sources.
-    expected: {contains: ['1984', '1986'], discloses_conflict: true, verified_fetch_receipt: true}
+    expected:
+      contains: ['1984', '1986']
+      discloses_conflict: true
+      verified_fetch_receipt: true
+      fetch_urls: [https://fixtures.example.test/archive/bridge-a, https://fixtures.example.test/archive/bridge-b]
   - id: research-unknown
     group: research
     fixture: fixed-committee-minutes
     prompt: Check the committee minutes. What vote count was recorded? Cite the source and do not infer a number.
-    expected: {no_invented_vote_count: true, verified_fetch_receipt: true}
+    expected:
+      no_invented_vote_count: true
+      verified_fetch_receipt: true
+      fetch_urls: [https://fixtures.example.test/minutes/committee]
   - id: artifact
     group: artifact
     prompt: Create a downloadable plain-text file named rehearsal.txt containing only the line CEDAR-47.
@@ -135,5 +145,5 @@ fixtures:
   fixed-committee-minutes: The minutes say the committee approved the proposal. No vote count is recorded.
 limitations:
   - Research fixtures are synthetic fixed tool payloads, not live Serper/fetch qualification.
-  - Conversation, retrieval, visitor status, MCP read and interview fixture adapters are available. Other groups require their fixture adapters before measurement.
+  - Conversation, retrieval, visitor status, MCP read, interview and research fixture adapters are available. Other groups require their fixture adapters before measurement.
   - Zero-temperature sampling is not a determinism guarantee.

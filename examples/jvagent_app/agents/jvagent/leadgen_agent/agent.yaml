@@ -28,6 +28,8 @@ actions:
       model: openai/gpt-4.1
       model_action_type: LiteLLMLanguageModelAction
       model_temperature: 0.3
+      # Preserve the selected model service's explicit output ceiling on cutover.
+      model_max_tokens: 4096
       skills_source: both
       skills:
         - product_inquiry_leads   # always-active leadgen capture (LeadGenAction)
@@ -157,6 +159,20 @@ actions:
           mcp_call_timeout: 30
           tools: "-all"
           denied_tools: []
+          # Keep this connector reachable by LeadGen and off the model tool surface.
+          show_tools: false
+
+  # A native caller may save and inspect only its own lead profile.
+  - action: jvagent/access_control_action
+    context:
+      enabled: true
+      permissions:
+        default:
+          tools:
+            leadgen__capture:
+              allow: [{group: all}]
+            leadgen__retrieve:
+              allow: [{group: all}]
 
   - action: jvagent/reply
     context:

@@ -22,6 +22,9 @@ REVIEWED_CONSUMERS = frozenset(
         "jvagent/skill_hub",
         "jvagent/intro_interact_action",
         "jvagent/interview",
+        "jvagent/leadgen",
+        "jvagent/ui",
+        "jvagent/deepgram_stt",
         "jvagent/access_control",
         "jvagent/access_control_action",
         "jvagent/whatsapp_action",
@@ -36,7 +39,10 @@ REVIEWED_CONSUMERS = frozenset(
 
 
 def migrate_vision(
-    context: dict[str, Any], actions: list[dict[str, Any]], report: dict[str, Any]
+    context: dict[str, Any],
+    actions: list[dict[str, Any]],
+    report: dict[str, Any],
+    reviewed_consumers: set[str],
 ) -> bool:
     """Return whether the reviewed VisionAction is proposed for retirement.
 
@@ -53,6 +59,9 @@ def migrate_vision(
         ] = "Retired disabled pre-loop vision control; no image input is enabled"
         report["mappings"]["vision"] = "retired inactive control"
         return False
+    reviewed = REVIEWED_CONSUMERS | reviewed_consumers | {"jvagent/vision"}
+    if "jvagent/suggestions.native_model" in report["mappings"]:
+        reviewed |= {"jvagent/suggestions"}
     vision = [a for a in actions if a["action"] == "jvagent/vision"]
     configured = vision[0].get("context", {}) if len(vision) == 1 else None
     if (
@@ -68,9 +77,7 @@ def migrate_vision(
         or context.get("model") not in ("gpt-4.1", "openai/gpt-4.1", "openai:gpt-4.1")
         or context.get("model_action_type", "OpenAILanguageModelAction")
         not in ("OpenAILanguageModelAction", "LiteLLMLanguageModelAction")
-        or any(
-            a["action"] not in REVIEWED_CONSUMERS | {"jvagent/vision"} for a in actions
-        )
+        or any(a["action"] not in reviewed for a in actions)
     ):
         report["blockers"].append(
             "Legacy vision policy, independent model settings or callers require explicit native migration"
