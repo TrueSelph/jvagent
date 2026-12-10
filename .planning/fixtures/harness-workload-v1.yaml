@@ -135,5 +135,5 @@ fixtures:
   fixed-committee-minutes: The minutes say the committee approved the proposal. No vote count is recorded.
 limitations:
   - Research fixtures are synthetic fixed tool payloads, not live Serper/fetch qualification.
-  - Conversation, retrieval, visitor status and MCP read fixture adapters are available. Other groups require their fixture adapters before measurement.
+  - Conversation, retrieval, visitor status, MCP read and interview fixture adapters are available. Other groups require their fixture adapters before measurement.
   - Zero-temperature sampling is not a determinism guarantee.

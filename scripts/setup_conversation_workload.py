@@ -27,7 +27,7 @@ def create_fixture(
     fixtures = Path(__file__).resolve().parents[1] / ".planning" / "fixtures"
     declarations = yaml.safe_load((fixtures / "conversation-apps.yaml").read_text())
     selected = declarations[implementation]
-    if group not in {"conversation", "retrieval", "visitor", "mcp"}:
+    if group not in {"conversation", "retrieval", "visitor", "mcp", "interview"}:
         raise ValueError("Unsupported workload fixture group")
     key = dotenv_values(key_env).get("OPENAI_API_KEY")
     dsn = dsn_file.read_text().strip()
@@ -73,6 +73,8 @@ def create_fixture(
         if implementation == "native":
             config["native_read_tools"] = ["mcp_records__read_label"]
         actions.append({"action": "jvagent/mcp", "context": config})
+    if group == "interview":
+        actions.append({"action": "jvagent/interview", "context": {"enabled": True}})
     if group == "visitor":
         actions.append(
             {
@@ -156,7 +158,7 @@ def main() -> None:
     parser.add_argument("--dsn-file", type=Path, required=True)
     parser.add_argument(
         "--group",
-        choices=("conversation", "retrieval", "visitor", "mcp"),
+        choices=("conversation", "retrieval", "visitor", "mcp", "interview"),
         default="conversation",
     )
     parser.add_argument(

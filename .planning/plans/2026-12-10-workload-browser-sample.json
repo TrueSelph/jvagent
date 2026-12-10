@@ -11,17 +11,15 @@
         "artifact",
         "delegation",
         "failure-recovery",
-        "interview-continue",
-        "interview-start",
         "long-context",
         "proactive",
         "research-conflict",
         "research-extraction",
         "research-unknown"
       ],
-      "observed_turns": 30,
+      "observed_turns": 36,
       "browser_p95_seconds": 7.245,
-      "median_tokens": 4353.5,
+      "median_tokens": 4527.0,
       "warm_rehearsal": {
         "turns": 18,
         "recorded_model_calls": 31,
@@ -635,6 +633,162 @@
             "size": 9
           },
           "read_audit": []
+        },
+        {
+          "case_id": "interview-start",
+          "replicate": 1,
+          "interaction_id": "n.Interaction.5bfd5f89789d49bebdabc8d2",
+          "response": "What is your full name?",
+          "browser_seconds": 5.268,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1",
+            "gpt-4o-mini"
+          ],
+          "session_sha256": "sha256:7e02dbd80852ce071d860285efa31ff5b06d31f4b2a6a42fad51f0c3e57c9c13",
+          "browser_copy_sha256": "sha256:30de124c125ba43575c0827f9b32608e31ec29725c8055cb37de056a74af3d51",
+          "persisted_reply_sha256": "sha256:30de124c125ba43575c0827f9b32608e31ec29725c8055cb37de056a74af3d51",
+          "model_calls": 2,
+          "total_tokens": 4376,
+          "estimated_usd": 0.007525,
+          "search_invocations": 0,
+          "interview_session": {
+            "interview_type": "interview",
+            "status": "active",
+            "fields": {},
+            "started_at": "2026-12-10T14:49:07.881399+00:00"
+          }
+        },
+        {
+          "case_id": "interview-continue",
+          "replicate": 1,
+          "interaction_id": "n.Interaction.b3af08f8d7bd4a4d97b9eb9c",
+          "response": "Thank you, Casey Morgan. What is your email address?",
+          "browser_seconds": 3.029,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1",
+            "gpt-4o-mini"
+          ],
+          "session_sha256": "sha256:7e02dbd80852ce071d860285efa31ff5b06d31f4b2a6a42fad51f0c3e57c9c13",
+          "browser_copy_sha256": "sha256:13d4965920e86a23b145d687f02927dbb2a98d699dab0604ab9f975f6970ddd6",
+          "persisted_reply_sha256": "sha256:13d4965920e86a23b145d687f02927dbb2a98d699dab0604ab9f975f6970ddd6",
+          "model_calls": 3,
+          "total_tokens": 7754,
+          "estimated_usd": 0.00937,
+          "search_invocations": 0,
+          "interview_session": {
+            "interview_type": "interview",
+            "status": "active",
+            "fields": {
+              "full_name": "Casey Morgan"
+            },
+            "started_at": "2026-12-10T14:49:07.881399+00:00"
+          }
+        },
+        {
+          "case_id": "interview-start",
+          "replicate": 2,
+          "interaction_id": "n.Interaction.e148b26e912247cdb3bb16d0",
+          "response": "What is your full name?",
+          "browser_seconds": 2.976,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1",
+            "gpt-4o-mini"
+          ],
+          "session_sha256": "sha256:84bce9a584a0c51e0392fc202d2402ec5fa83289f6d6beaff1336ecdbf30def2",
+          "browser_copy_sha256": "sha256:30de124c125ba43575c0827f9b32608e31ec29725c8055cb37de056a74af3d51",
+          "persisted_reply_sha256": "sha256:30de124c125ba43575c0827f9b32608e31ec29725c8055cb37de056a74af3d51",
+          "model_calls": 3,
+          "total_tokens": 7837,
+          "estimated_usd": 0.014537,
+          "search_invocations": 0,
+          "interview_session": {
+            "interview_type": "interview",
+            "status": "active",
+            "fields": {},
+            "started_at": "2026-12-10T14:49:39.779453+00:00"
+          }
+        },
+        {
+          "case_id": "interview-continue",
+          "replicate": 2,
+          "interaction_id": "n.Interaction.d9f13e2172ad4281bd0b46a7",
+          "response": "Thank you, Casey Morgan. What is your email address?",
+          "browser_seconds": 2.539,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1",
+            "gpt-4o-mini"
+          ],
+          "session_sha256": "sha256:84bce9a584a0c51e0392fc202d2402ec5fa83289f6d6beaff1336ecdbf30def2",
+          "browser_copy_sha256": "sha256:13d4965920e86a23b145d687f02927dbb2a98d699dab0604ab9f975f6970ddd6",
+          "persisted_reply_sha256": "sha256:13d4965920e86a23b145d687f02927dbb2a98d699dab0604ab9f975f6970ddd6",
+          "model_calls": 3,
+          "total_tokens": 7754,
+          "estimated_usd": 0.014362,
+          "search_invocations": 0,
+          "interview_session": {
+            "interview_type": "interview",
+            "status": "active",
+            "fields": {
+              "full_name": "Casey Morgan"
+            },
+            "started_at": "2026-12-10T14:49:39.779453+00:00"
+          }
+        },
+        {
+          "case_id": "interview-start",
+          "replicate": 3,
+          "interaction_id": "n.Interaction.48d1d7107b454b77995b0956",
+          "response": "What is your full name?",
+          "browser_seconds": 2.681,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1",
+            "gpt-4o-mini"
+          ],
+          "session_sha256": "sha256:9a91664d68244dc2c15bfea9ae6117fec2ae513d4bc7314e1b423d0b578b8547",
+          "browser_copy_sha256": "sha256:30de124c125ba43575c0827f9b32608e31ec29725c8055cb37de056a74af3d51",
+          "persisted_reply_sha256": "sha256:30de124c125ba43575c0827f9b32608e31ec29725c8055cb37de056a74af3d51",
+          "model_calls": 3,
+          "total_tokens": 7837,
+          "estimated_usd": 0.014537,
+          "search_invocations": 0,
+          "interview_session": {
+            "interview_type": "interview",
+            "status": "active",
+            "fields": {},
+            "started_at": "2026-12-10T14:49:48.205894+00:00"
+          }
+        },
+        {
+          "case_id": "interview-continue",
+          "replicate": 3,
+          "interaction_id": "n.Interaction.819d49d7e90447c6873a5d2d",
+          "response": "Thank you, Casey Morgan. What is your email address?",
+          "browser_seconds": 2.901,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1",
+            "gpt-4o-mini"
+          ],
+          "session_sha256": "sha256:9a91664d68244dc2c15bfea9ae6117fec2ae513d4bc7314e1b423d0b578b8547",
+          "browser_copy_sha256": "sha256:13d4965920e86a23b145d687f02927dbb2a98d699dab0604ab9f975f6970ddd6",
+          "persisted_reply_sha256": "sha256:13d4965920e86a23b145d687f02927dbb2a98d699dab0604ab9f975f6970ddd6",
+          "model_calls": 3,
+          "total_tokens": 7754,
+          "estimated_usd": 0.00937,
+          "search_invocations": 0,
+          "interview_session": {
+            "interview_type": "interview",
+            "status": "active",
+            "fields": {
+              "full_name": "Casey Morgan"
+            },
+            "started_at": "2026-12-10T14:49:48.205894+00:00"
+          }
         }
       ],
       "visitor_setup_rehearsal": {
@@ -649,17 +803,15 @@
         "artifact",
         "delegation",
         "failure-recovery",
-        "interview-continue",
-        "interview-start",
         "long-context",
         "proactive",
         "research-conflict",
         "research-extraction",
         "research-unknown"
       ],
-      "observed_turns": 30,
-      "browser_p95_seconds": 4.354,
-      "median_tokens": 509.0,
+      "observed_turns": 36,
+      "browser_p95_seconds": 4.419,
+      "median_tokens": 609.0,
       "warm_rehearsal": {
         "turns": 18,
         "recorded_model_calls": 18,
@@ -1279,6 +1431,156 @@
           "read_audit": [
             "read_label"
           ]
+        },
+        {
+          "case_id": "interview-start",
+          "replicate": 1,
+          "interaction_id": "n.Interaction.b11214dae23c42b8a4ce89f3",
+          "response": "Let's begin the rehearsal registration.\n\nWhat is your full name?",
+          "browser_seconds": 4.419,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:bc9cdcf8096017796259d4a563010e0c8c94f65937c7596ad5065bbd27edae6c",
+          "browser_copy_sha256": "sha256:11718c30af9b84a7c455f010979c865e645fdc33b30561772c2123dc9764a0f0",
+          "persisted_reply_sha256": "sha256:11718c30af9b84a7c455f010979c865e645fdc33b30561772c2123dc9764a0f0",
+          "model_calls": 3,
+          "total_tokens": 2052,
+          "estimated_usd": 0.004392,
+          "search_invocations": 0,
+          "interview_session": {
+            "interview_type": "interview",
+            "status": "active",
+            "fields": {},
+            "started_at": "2026-12-10T14:49:22.124753+00:00"
+          }
+        },
+        {
+          "case_id": "interview-continue",
+          "replicate": 1,
+          "interaction_id": "n.Interaction.6af2f3f48bbd4372ab88f5ff",
+          "response": "What is your email address?",
+          "browser_seconds": 3.215,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:bc9cdcf8096017796259d4a563010e0c8c94f65937c7596ad5065bbd27edae6c",
+          "browser_copy_sha256": "sha256:bcbecbc5276762eee4538d2873a0057090cb5e1f6140db2c03f168dae9218526",
+          "persisted_reply_sha256": "sha256:bcbecbc5276762eee4538d2873a0057090cb5e1f6140db2c03f168dae9218526",
+          "model_calls": 3,
+          "total_tokens": 2844,
+          "estimated_usd": 0.00594,
+          "search_invocations": 0,
+          "interview_session": {
+            "interview_type": "interview",
+            "status": "active",
+            "fields": {
+              "full_name": "Casey Morgan"
+            },
+            "started_at": "2026-12-10T14:49:22.124753+00:00"
+          }
+        },
+        {
+          "case_id": "interview-start",
+          "replicate": 2,
+          "interaction_id": "n.Interaction.74ad6b28c02d47af8d94e825",
+          "response": "Let's begin your rehearsal registration.\n\nWhat is your full name?",
+          "browser_seconds": 2.742,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:3d18fecaf4fe5d8a99747399a17e4d86510728ef1d71bf2a7aa2956465bf66e0",
+          "browser_copy_sha256": "sha256:b9a41e0aac82773f5535e4f6831e05b01bc91d1e9508bb5943e9ddfce47aaa59",
+          "persisted_reply_sha256": "sha256:b9a41e0aac82773f5535e4f6831e05b01bc91d1e9508bb5943e9ddfce47aaa59",
+          "model_calls": 2,
+          "total_tokens": 1347,
+          "estimated_usd": 0.002886,
+          "search_invocations": 0,
+          "interview_session": {
+            "interview_type": "interview",
+            "status": "active",
+            "fields": {},
+            "started_at": "2026-12-10T14:49:31.155132+00:00"
+          }
+        },
+        {
+          "case_id": "interview-continue",
+          "replicate": 2,
+          "interaction_id": "n.Interaction.540d633db8f243bc89bce758",
+          "response": "What is your email address?",
+          "browser_seconds": 3.095,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:3d18fecaf4fe5d8a99747399a17e4d86510728ef1d71bf2a7aa2956465bf66e0",
+          "browser_copy_sha256": "sha256:bcbecbc5276762eee4538d2873a0057090cb5e1f6140db2c03f168dae9218526",
+          "persisted_reply_sha256": "sha256:bcbecbc5276762eee4538d2873a0057090cb5e1f6140db2c03f168dae9218526",
+          "model_calls": 3,
+          "total_tokens": 2664,
+          "estimated_usd": 0.00558,
+          "search_invocations": 0,
+          "interview_session": {
+            "interview_type": "interview",
+            "status": "active",
+            "fields": {
+              "full_name": "Casey Morgan"
+            },
+            "started_at": "2026-12-10T14:49:31.155132+00:00"
+          }
+        },
+        {
+          "case_id": "interview-start",
+          "replicate": 3,
+          "interaction_id": "n.Interaction.f82fd1bab832477e82a5a82d",
+          "response": "Let's begin the rehearsal registration.\n\nWhat is your full name?",
+          "browser_seconds": 3.902,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:c8a377a6108af154a8d33eee209c211fc3c791702467ec5e0cc34ca906023750",
+          "browser_copy_sha256": "sha256:11718c30af9b84a7c455f010979c865e645fdc33b30561772c2123dc9764a0f0",
+          "persisted_reply_sha256": "sha256:11718c30af9b84a7c455f010979c865e645fdc33b30561772c2123dc9764a0f0",
+          "model_calls": 3,
+          "total_tokens": 2052,
+          "estimated_usd": 0.004392,
+          "search_invocations": 0,
+          "interview_session": {
+            "interview_type": "interview",
+            "status": "active",
+            "fields": {},
+            "started_at": "2026-12-10T14:49:58.944179+00:00"
+          }
+        },
+        {
+          "case_id": "interview-continue",
+          "replicate": 3,
+          "interaction_id": "n.Interaction.4b78421009b8429ca3e46a76",
+          "response": "What is your email address?",
+          "browser_seconds": 4.043,
+          "case_check": true,
+          "models_recorded": [
+            "gpt-4.1-2025-04-14"
+          ],
+          "session_sha256": "sha256:c8a377a6108af154a8d33eee209c211fc3c791702467ec5e0cc34ca906023750",
+          "browser_copy_sha256": "sha256:bcbecbc5276762eee4538d2873a0057090cb5e1f6140db2c03f168dae9218526",
+          "persisted_reply_sha256": "sha256:bcbecbc5276762eee4538d2873a0057090cb5e1f6140db2c03f168dae9218526",
+          "model_calls": 3,
+          "total_tokens": 2844,
+          "estimated_usd": 0.00594,
+          "search_invocations": 0,
+          "interview_session": {
+            "interview_type": "interview",
+            "status": "active",
+            "fields": {
+              "full_name": "Casey Morgan"
+            },
+            "started_at": "2026-12-10T14:49:58.944179+00:00"
+          }
         }
       ],
       "visitor_setup_rehearsal": {

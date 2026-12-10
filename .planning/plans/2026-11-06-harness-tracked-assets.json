@@ -1651,7 +1651,7 @@
         "name": "jvagent/vision",
         "archetype": "VisionAction",
         "tracked_directory_files": 4,
-        "tracked_directory_digest": "sha256:e41874458c47e19fa7f159721137606450594e8063a8c5340c2359d2026ead84"
+        "tracked_directory_digest": "sha256:71296f1a997686a8d76c9dd899f031507c2581afea1e4c9409f141d85ffd3718"
       },
       {
         "path": "jvagent/action/web_fetch/info.yaml",

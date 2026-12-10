@@ -356,3 +356,28 @@ def test_mcp_read_requires_the_same_file_caller_and_receipt() -> None:
         is False
     )
     assert check_case(case, {**context, "native_steps": {}}, observation) is False
+
+
+def test_interview_checks_require_persisted_fields_and_the_next_question() -> None:
+    from scripts.report_harness_workload import check_case
+
+    case = {"id": "interview-start", "expected": {"active_interview": True}}
+    ctx = {"response": "What is your full name?", "emitted": True}
+    session = {
+        "status": "active",
+        "interview_type": "interview",
+        "started_at": "fixture",
+        "fields": {},
+    }
+    obs = {"interview_session": session}
+    assert check_case(case, ctx) is None
+    assert check_case(case, ctx, obs)
+    assert not check_case(
+        case, {**ctx, "response": "What is your full name and email?"}, obs
+    )
+    assert not check_case(case, {**ctx, "response": "?"}, obs)
+    fields = {"full_name": "Casey Morgan"}
+    case = {"id": "interview-continue", "expected": {"persisted_field": fields}}
+    ctx["response"] = "What is your email address?"
+    assert not check_case(case, ctx, obs)
+    assert check_case(case, ctx, {"interview_session": {**session, "fields": fields}})

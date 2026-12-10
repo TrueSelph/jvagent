@@ -38,6 +38,23 @@ def check_case(
             return json.loads(text) == expected["json"]
         except ValueError:
             return False  # Markdown fences are a failure, not stripped away.
+    if case["id"] in {"interview-start", "interview-continue"}:
+        session = (observation or {}).get("interview_session")
+        if not isinstance(session, dict):
+            return None
+        starting = case["id"] == "interview-start"
+        fields = {} if starting else expected["persisted_field"]
+        question = text.casefold().rsplit("?", 1)[0].rpartition("\n")[2]
+        asks_for = "full name" if starting else "email"
+        return bool(
+            session.get("status") == "active"
+            and session.get("interview_type") == "interview"
+            and session.get("started_at")
+            and session.get("fields") == fields
+            and text.count("?") == 1
+            and asks_for in question
+            and (not starting or "email" not in question)
+        )
     if case["id"] == "mcp-read":
         observation = observation or {}
         before = observation.get("before_asset")
