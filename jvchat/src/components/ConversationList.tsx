@@ -13,6 +13,8 @@ interface ConversationListProps {
   onMobileMenuClose?: () => void
   /** Desktop (md+): when false the rail is collapsed */
   desktopSidebarOpen: boolean
+  onLoadOlder?: () => void
+  loadingOlder?: boolean
 }
 
 export const ConversationList = memo(function ConversationList({
@@ -24,6 +26,8 @@ export const ConversationList = memo(function ConversationList({
   isMobileMenuOpen,
   onMobileMenuClose,
   desktopSidebarOpen,
+  onLoadOlder,
+  loadingOlder,
 }: ConversationListProps) {
   const { logout } = useAuth()
   const [sessionIdToDelete, setSessionIdToDelete] = useState<string | null>(null)
@@ -174,6 +178,16 @@ export const ConversationList = memo(function ConversationList({
                 ))}
               </>
             )}
+            {onLoadOlder && (
+              <button
+                type="button"
+                disabled={loadingOlder}
+                onClick={onLoadOlder}
+                className="px-3 py-2 text-left text-xs text-zinc-500 hover:bg-zinc-100 disabled:opacity-60 dark:text-zinc-400 dark:hover:bg-zinc-800"
+              >
+                {loadingOlder ? 'Loading…' : 'Load older conversations'}
+              </button>
+            )}
           </div>
         </div>
 
@@ -216,6 +230,7 @@ export const ConversationList = memo(function ConversationList({
     </>
   )
 }, (prevProps, nextProps) => {
+  if (prevProps.onLoadOlder !== nextProps.onLoadOlder || prevProps.loadingOlder !== nextProps.loadingOlder) return false
   if (prevProps.currentSessionId !== nextProps.currentSessionId) return false
   if (prevProps.isMobileMenuOpen !== nextProps.isMobileMenuOpen) return false
   if (prevProps.desktopSidebarOpen !== nextProps.desktopSidebarOpen) return false
@@ -272,7 +287,7 @@ const ConversationItem = memo(({
     >
       <div className="flex-1 min-w-0">
         <p className="text-sm text-zinc-700 dark:text-zinc-300 truncate">
-          {conversation.last_message || 'New conversation'}
+          {conversation.last_message || new Date(conversation.last_message_at || conversation.created_at).toLocaleString()}
         </p>
       </div>
       {onDelete && (

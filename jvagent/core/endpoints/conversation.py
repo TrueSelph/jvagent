@@ -1,14 +1,139 @@
-"""Per-agent conversation deletion endpoint."""
+"""Per-agent conversation routes."""
 
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any, Dict, Optional, cast
 
 from jvspatial.api import endpoint
 from jvspatial.api.endpoints.response import ResponseField, success_response
-from jvspatial.api.exceptions import ResourceNotFoundError, ValidationError
+from jvspatial.api.exceptions import (
+    AuthenticationError,
+    AuthorizationError,
+    ResourceNotFoundError,
+    ValidationError,
+)
 
 from jvagent.core.agent import Agent
+from jvagent.core.execution_owner import uses_native_harness
+from jvagent.memory.conversation import Conversation
+from jvagent.memory.user import User
+from jvagent.tooling.access import is_tool_allowed
+
+
+@endpoint(
+    "/agents/{agent_id}/conversations",
+    methods=["GET"],
+    auth=True,
+    tags=["Agent"],
+    response=success_response(
+        data={
+            "conversations": ResponseField(
+                field_type=list,
+                description="Web conversation metadata for the signed-in caller",
+            ),
+            "next_cursor": ResponseField(
+                field_type=Optional[str],
+                default=None,
+                description="Cursor for the next page, when one exists",
+            ),
+        }
+    ),
+)
+async def list_my_conversations(
+    agent_id: str,
+    limit: int = 30,
+    cursor: str | None = None,
+    current_user: Any = None,
+) -> dict[str, Any]:
+    """Discover owned web conversations without replaying or materializing them."""
+    from jvspatial.core.pager import decode_keyset_cursor, keyset_sort_fields
+
+    sort = keyset_sort_fields([("context.last_interaction_at", -1)])
+
+    caller = getattr(current_user, "id", None)
+    if not isinstance(caller, str) or not caller:
+        raise AuthenticationError(message="Sign in to list conversations.")
+    if not 1 <= limit <= 50:
+        raise ValidationError(
+            message="Conversation page size must be between 1 and 50."
+        )
+    if cursor is not None:
+        page_key = decode_keyset_cursor(cursor) if len(cursor) <= 2048 else None
+        if (
+            page_key is None
+            or not isinstance(page_key.get("id"), str)
+            or not isinstance(page_key.get("sort"), (str, type(None)))
+            or page_key.get("values") != [page_key.get("sort"), page_key["id"]]
+            or page_key.get("fields") != [list(item) for item in sort]
+        ):
+            raise ValidationError(message="Invalid conversation cursor.")
+
+    agent = await Agent.get(agent_id)
+    if agent is None:
+        raise ResourceNotFoundError(message="Agent not found.")
+    if not await is_tool_allowed(
+        agent, label="interact", user_id=caller, channel="default"
+    ):
+        raise AuthorizationError(message="Conversation access is no longer permitted.")
+    empty: dict[str, Any] = {"conversations": [], "next_cursor": None}
+    if not await uses_native_harness(agent):
+        return empty
+
+    memory = await agent.get_memory()
+    if memory is None:
+        return empty
+    user = await User.find_one(
+        {"context.memory_id": memory.id, "context.user_id": caller}
+    )
+    if user is None or user.memory_id != memory.id or user.user_id != caller:
+        return empty
+
+    published = {
+        "context.user_id": caller,
+        "context.channel": "default",
+        "context.status": "active",
+        "context.interaction_count": {"$gt": 0},
+        "$or": [
+            {"context.public_identity_kind": "bearer"},
+            {
+                "context.public_identity_kind": {"$in": [None, "unbound"]},
+                "context.native_history_import.status": "applied",
+            },
+        ],
+    }
+    page, next_cursor = await user.nodes_page(
+        node=[{"Conversation": published}],
+        sort=sort,
+        limit=limit,
+        cursor=cursor,
+    )
+    rows = []
+    for conversation in cast(list[Conversation], page):
+        if (
+            conversation.user_id != caller
+            or conversation.channel != "default"
+            or not conversation.session_id
+            or not (
+                conversation.public_identity_kind == "bearer"
+                or (
+                    conversation.public_identity_kind == "unbound"
+                    and conversation.native_history_import.get("status") == "applied"
+                )
+            )
+        ):
+            continue
+        rows.append(
+            {
+                "session_id": conversation.session_id,
+                "agent_id": agent.id,
+                "agent_name": agent.alias or agent.name,
+                "created_at": conversation.created_at.isoformat(),
+                "last_message_at": (
+                    conversation.last_interaction_at or conversation.created_at
+                ).isoformat(),
+            }
+        )
+    return {"conversations": rows, "next_cursor": next_cursor}
 
 
 @endpoint(

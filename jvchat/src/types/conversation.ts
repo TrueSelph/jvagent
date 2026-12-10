@@ -11,3 +11,8 @@ export interface ConversationStorage {
   conversations: Conversation[]
 }
 
+
+export interface ConversationPage {
+  conversations: Conversation[]
+  next_cursor?: string | null
+}

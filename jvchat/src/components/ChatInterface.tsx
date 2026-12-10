@@ -44,7 +44,7 @@ export function ChatInterface() {
   const agent = agents.find((a) => a.id === agentId);
   const [sessionId, setSessionId] = useState<string | undefined>();
 
-  const { conversations, add, update, remove, refresh } =
+  const { conversations, add, update, remove, refresh, hasOlder, discovering, loadOlder } =
     useConversations(agentId);
   const {
     messages,
@@ -497,6 +497,8 @@ export function ChatInterface() {
           isMobileMenuOpen={isMobileMenuOpen}
           onMobileMenuClose={handleMobileMenuClose}
           desktopSidebarOpen={desktopSidebarOpen}
+          onLoadOlder={hasOlder ? loadOlder : undefined}
+          loadingOlder={discovering}
         />
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">

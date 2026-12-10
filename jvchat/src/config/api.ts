@@ -47,6 +47,7 @@ import type {
   DoclingOcrEngine,
 } from '../types/api'
 import * as graphService from './api/graph'
+import type { ConversationPage } from '../types/conversation'
 
 class RefreshFailure extends Error {
   constructor(readonly status?: number, message?: string) {
@@ -920,6 +921,27 @@ class ApiClient {
         throw error
       }
     }
+  }
+
+  async listMyConversations(agentId: string, signal: AbortSignal, cursor?: string): Promise<ConversationPage> {
+    const path = `/agents/${encodeURIComponent(agentId)}/conversations`
+    const getPage = (baseURL: string, prefix: string) =>
+      this.client.get<ConversationPage | { data: ConversationPage }>(prefix + path, {
+        baseURL,
+        params: { cursor },
+        signal,
+      })
+    const response = await this._withFallback(async (baseURL) => {
+      try {
+        return await getPage(baseURL, '/api')
+      } catch (error) {
+        if (axios.isAxiosError(error) && error.response?.status === 404) {
+          return await getPage(baseURL, '')
+        }
+        throw error
+      }
+    })
+    return 'data' in response.data ? response.data.data : response.data
   }
 
   async deleteConversation(agentId: string, userId: string, sessionId: string): Promise<void> {

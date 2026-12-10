@@ -280,14 +280,15 @@ nonexecuting notices can follow the legacy frontier. Malformed, mixed or unquali
 state fails closed; do not purge it to force adoption. Source:
 `jvagent/harness/history_import.py:69`.
 
-Cold-browser conversation discovery remains unqualified. Bounded approved text
-and completed native user/assistant pairs now restore through the existing
-authorized subscription; historical tool/cost backfill is separate. See the
-[actual cache-loss/browser/SQL rehearsal](../plans/2026-11-06-native-history-readback.md).
-The rehearsal selected an existing session by a local index entry without writing
-transcript messages. Multi-worker migration, active task/
-effect transfer, prepared-source conflict repair and released-artifact rollback
-are separate open gates. This operation does not authorize legacy engine deletion.
+A signed-in jvchat client with an empty browser index can discover active,
+owned default-channel conversations for the selected Native Harness agent. The
+paged endpoint returns session metadata. Selecting a session uses the authorized
+subscription to restore bounded approved text and completed native
+user/assistant pairs. See [the cold-browser rehearsal](../reviews/2026-12-10-pr260-harness-integration.md#cold-browser-conversation-discovery)
+and [the earlier SQL readback rehearsal](../plans/2026-11-06-native-history-readback.md).
+Historical tool/cost backfill, multi-worker migration, active task/effect
+transfer, prepared-source conflict repair, released-artifact rollback and
+legacy engine removal remain separate release gates.
 
 The converter maps strict boolean `planning` into official SDK planning;
 `planning: true` requires explicit review of retained legacy plan/task state.

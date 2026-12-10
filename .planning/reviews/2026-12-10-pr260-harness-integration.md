@@ -233,3 +233,32 @@ over a pending compatibility receipt. See
 The qualified receipt covers MCP acknowledgement. The bundled filesystem scope
 also verifies file bytes. Hosted destination delivery, operator resolution of
 an unknown outcome and native cross-worker effect fencing remain release gates.
+
+
+## Cold-browser conversation discovery
+
+Signed-in jvchat clients can load paged session metadata for active web
+conversations owned by the verified caller on the selected Native Harness agent.
+The API applies the current `interact` entitlement and reads the caller's
+agent-scoped memory. Selecting a session opens the existing authorized reply
+subscription. jvchat preserves existing local previews and discards responses
+that arrive after an account switch. See
+`jvagent/core/endpoints/conversation.py:20`,
+`jvchat/src/hooks/useConversations.ts:96` and
+`jvagent/action/response/native_replay.py:9`.
+
+A fresh Chromium context signed into the disposable reference Orchestrator
+cutover clone without a local conversation index. It discovered the approved
+migrated session, selected it in the sidebar, and restored both the approved
+legacy reply and the retained native continuation. The anonymous index request
+returned HTTP 401. The conversation and both original Interaction records
+matched the source clone after readback, and the rehearsal issued no model
+request. A separate cold browser restored a retained native card turn from the
+signed reference fixture. Tests cover keyset paging, cross-agent and cross-user
+exclusion, access denial, preservation of local previews and response
+cancellation on account change. See `tests/core/test_conversation_discovery.py:56`
+and `jvchat/src/hooks/useConversations.test.tsx:24`.
+
+The qualification covers the loopback reference jvchat and the existing bounded
+reply window. Hosted channels, older transcript pages and historical tool/cost
+backfill remain open.
