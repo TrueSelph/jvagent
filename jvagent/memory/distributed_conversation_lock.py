@@ -169,6 +169,15 @@ async def _run_lease_heartbeat(
 _REQUIRE_DISTRIBUTED_LOCK_ENV = "JVAGENT_REQUIRE_DISTRIBUTED_CONVERSATION_LOCK"
 
 
+def distributed_conversation_lock_required() -> bool:
+    return os.environ.get(_REQUIRE_DISTRIBUTED_LOCK_ENV, "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
+
+
 def warn_missing_distributed_conversation_lock() -> None:
     """Warn when serverless mode runs without a cross-process conversation lock."""
     try:
@@ -192,8 +201,7 @@ def warn_missing_distributed_conversation_lock() -> None:
 
 def enforce_distributed_conversation_lock_if_required() -> None:
     """Fail startup when serverless requires a cross-process conversation lock."""
-    require = os.environ.get(_REQUIRE_DISTRIBUTED_LOCK_ENV, "").strip().lower()
-    if require not in ("1", "true", "yes", "on"):
+    if not distributed_conversation_lock_required():
         warn_missing_distributed_conversation_lock()
         return
     try:

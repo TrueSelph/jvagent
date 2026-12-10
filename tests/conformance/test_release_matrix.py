@@ -27,8 +27,9 @@ def test_matrix_has_no_blank_cells():
     assert DEPLOYMENT_MATRIX["sqlite"]["active-active"] == "unsupported"
 
 
-def test_release_record_names_limitations_and_rollback():
+def test_release_record_names_limitations_and_rollback() -> None:
     rec = release_record(digest="deadbeef", topology="single-worker")
+    assert rec["execution_owner"] == "HarnessRuntime"
     assert rec["artifact_digest"] == "deadbeef"
     assert rec["contract_versions"]["native_caller"] == CONTRACT_VERSION
     assert rec["limitations"]

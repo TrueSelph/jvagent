@@ -1,4 +1,4 @@
-"""Contract versions and deployment matrix (HP-12)."""
+"""Contract versions and deployment matrix for the transitional HarnessRuntime (HP-12)."""
 
 from __future__ import annotations
 
@@ -52,6 +52,7 @@ def cell(backend: str, mode: str) -> str:
 
 def release_record(*, digest: str, topology: str) -> dict:
     return {
+        "execution_owner": "HarnessRuntime",
         "artifact_digest": digest,
         "contract_versions": {
             "native_caller": NATIVE_CALLER_VERSION,

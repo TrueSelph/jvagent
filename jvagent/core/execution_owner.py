@@ -119,16 +119,16 @@ def require_native_local_ownership() -> None:
     alone do not qualify SDK checkpoint, spend, or effect ownership across workers.
     Hosts must not use this development entrypoint in an undeclared worker pool.
     """
-    if any(
+    from jvagent.memory.distributed_conversation_lock import (
+        distributed_conversation_lock_required,
+    )
+
+    if distributed_conversation_lock_required() or any(
         os.getenv(name, "").strip()
         for name in (
             "JVAGENT_CONVERSATION_LOCK_REDIS_URL",
             "JVAGENT_CONVERSATION_LOCK_DYNAMODB_TABLE",
         )
-    ) or os.getenv("JVAGENT_REQUIRE_DISTRIBUTED_CONVERSATION_LOCK", "").lower() in (
-        "true",
-        "1",
-        "yes",
     ):
         raise RuntimeError("Native distributed execution ownership is not qualified")
     for name in ("WEB_CONCURRENCY", "UVICORN_WORKERS"):

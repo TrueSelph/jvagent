@@ -70,6 +70,8 @@ async def test_action_graph_failure_cannot_look_like_a_legacy_configuration(
         ("JVAGENT_CONVERSATION_LOCK_REDIS_URL", "redis://example.invalid"),
         ("JVAGENT_CONVERSATION_LOCK_DYNAMODB_TABLE", "test-table"),
         ("JVAGENT_REQUIRE_DISTRIBUTED_CONVERSATION_LOCK", "true"),
+        ("JVAGENT_REQUIRE_DISTRIBUTED_CONVERSATION_LOCK", "on"),
+        ("JVAGENT_REQUIRE_DISTRIBUTED_CONVERSATION_LOCK", "  YES  "),
         ("WEB_CONCURRENCY", "2"),
         ("UVICORN_WORKERS", "invalid"),
         ("WEB_CONCURRENCY", "0"),
