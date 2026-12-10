@@ -18,7 +18,10 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple
 
 from jvagent.action.egress_gate import EgressGate, scrub_text
 from jvagent.action.response.message import ResponseMessage
-from jvagent.action.response.native_delivery import record_web_delivery
+from jvagent.action.response.native_delivery import (
+    record_transport_delivery,
+    record_web_delivery,
+)
 from jvagent.action.response.policy import egress_parameters as _egress_parameters
 from jvagent.action.response.thought_formatting import (
     normalize_thought_text_for_publish,
@@ -505,10 +508,11 @@ class ResponseBus:
     ) -> ResponseMessage:
         """Publish content, optionally requiring a channel adapter's confirmation.
 
-        ``require_adapter_ack`` is intended for checkpointed output whose caller
-        must leave its durable task pending when a configured adapter rejects it.
-        Queue-based delivery without a channel adapter retains its normal behavior.
+        Checkpointed external output requires an available adapter and provider
+        acknowledgement before the response is stored or exposed to subscribers.
+        Web channels can publish directly to their session queues.
         """
+        from jvagent.action.interact.session_token import is_web_channel
         from jvagent.core.host_context import public_turn_metadata
 
         metadata = public_turn_metadata(metadata)
@@ -525,6 +529,17 @@ class ResponseBus:
         is_card = delivery_role == "card"
         if is_card:
             stream = False  # cards are discrete messages; images cannot stream
+        external_ack = require_adapter_ack and not is_web_channel(channel)
+        if external_ack and channel not in self._channel_adapters:
+            raise ChannelDeliveryError("required channel adapter is unavailable")
+        if (
+            require_adapter_ack
+            and stream
+            and (external_ack or channel in self._channel_adapters)
+        ):
+            raise ChannelDeliveryError(
+                "adapter acknowledgement requires a complete response"
+            )
         card_id = ""
         card_scope = str(interaction_id or getattr(interaction, "id", "") or "")
         if is_card:
@@ -583,18 +598,22 @@ class ResponseBus:
             if not filter_ok:
                 return
             adapter = self._channel_adapters.get(flush_message.channel)
-            if adapter is not None:
-                effective_relay = (
-                    relay_to_adapters if relay_override is None else relay_override
-                )
-                if self._can_send_to_adapter(adapter, flush_message, effective_relay):
-                    adapter_delivered = await self._send_to_adapter(
-                        adapter, flush_message
+            effective_relay = (
+                relay_to_adapters if relay_override is None else relay_override
+            )
+            accepted = False
+            if adapter is not None and self._can_send_to_adapter(
+                adapter, flush_message, effective_relay
+            ):
+                accepted = await self._send_to_adapter(adapter, flush_message)
+                if require_adapter_ack and not accepted:
+                    raise ChannelDeliveryError(
+                        "required channel adapter did not confirm delivery"
                     )
-                    if require_adapter_ack and not adapter_delivered:
-                        raise ChannelDeliveryError(
-                            "required channel adapter did not confirm delivery"
-                        )
+            elif require_adapter_ack and (adapter is not None or external_ack):
+                raise ChannelDeliveryError(
+                    "required channel adapter is unavailable for this reply"
+                )
 
             if (
                 flush_message.category == "user"
@@ -602,14 +621,20 @@ class ResponseBus:
                 and full_content
                 and not deliver_transient
             ):
-                durable_web = (
-                    not stream
-                    and not is_card
-                    and adapter is None
-                    and record_web_delivery(
-                        interaction, flush_message, original_content=original_content
-                    )
-                )
+                durable_receipt = False
+                if not stream and not is_card and full_content == flush_message.content:
+                    if adapter is None:
+                        durable_receipt = record_web_delivery(
+                            interaction,
+                            flush_message,
+                            original_content=original_content,
+                        )
+                    elif accepted:
+                        durable_receipt = record_transport_delivery(
+                            interaction,
+                            flush_message,
+                            original_content=original_content,
+                        )
                 if not is_card and hasattr(interaction, "mark_emitted"):
                     interaction.mark_emitted()
                 await self._append_to_interaction_response_impl(
@@ -617,11 +642,10 @@ class ResponseBus:
                     message_type="adhoc",
                     content=full_content,
                 )
-                if durable_web:
+                if durable_receipt:
                     from jvspatial import flush_deferred_entities
 
-                    # Save the receipt and governed text before notifying local
-                    # subscribers. A new process can serve the same message ID.
+                    # Persist the governed text and receipt before notifying local subscribers.
                     await flush_deferred_entities(interaction, strict=True)
             elif (
                 flush_message.category == "thought"

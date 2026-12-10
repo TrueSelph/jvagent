@@ -1568,7 +1568,7 @@
         "name": "jvagent/reply",
         "archetype": "ReplyAction",
         "tracked_directory_files": 3,
-        "tracked_directory_digest": "sha256:2fae653ee1bd147ea250ef5a4c8d67d5c0dbcdb17111cee06fbd2c0e1d0918fc"
+        "tracked_directory_digest": "sha256:1eaed988e31c2a8223196eb9102ae0457b13da29e279059bb4ba5bdb808e5051"
       },
       {
         "path": "jvagent/action/sentdm_broadcast/info.yaml",
@@ -1721,7 +1721,7 @@
         "name": "jvagent/whatsapp_action",
         "archetype": "WhatsAppAction",
         "tracked_directory_files": 29,
-        "tracked_directory_digest": "sha256:d107c5381d332ee31097cc187e74f104162cb1edf510370b97d4f8117b6e49c0"
+        "tracked_directory_digest": "sha256:f7e58572dda935726357d5e242986ea53fb85a8994a3b9aa70589c8223e5f508"
       },
       {
         "path": "jvagent/action/whatsapp_voice/info.yaml",

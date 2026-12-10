@@ -6,8 +6,11 @@ import re
 from typing import Any, Dict, List
 
 from jvagent.action.response.channel_adapter import ChannelAdapter
-from jvagent.action.response.message import ResponseMessage
+from jvagent.action.response.message import ResponseMessage, TransportAcceptance
 from jvagent.core.public_url import get_public_base_url
+
+from .modules.meta_api import META_TEXT_MAX_LENGTH, MetaWhatsAppAPI
+from .utils.message_receipts import acknowledged_message_id
 
 logger = logging.getLogger(__name__)
 
@@ -323,11 +326,23 @@ class WhatsAppAdapter(ChannelAdapter):
                 return False
 
         # Message content is already transformed by filters before reaching the adapter
-        chunks = self.chunk_long_message(
-            message.content,
-            max_length=self.action.chunk_length,
-            chunk_length=self.action.chunk_length,
-        )
+        native_meta = native_origin and isinstance(api, MetaWhatsAppAPI)
+        chunk_length = self.action.chunk_length
+        if native_meta:
+            chunk_length = min(chunk_length, META_TEXT_MAX_LENGTH)
+            if chunk_length <= 0:
+                return False
+            # Match the provider limit without dropping or rewriting characters.
+            chunks = [
+                message.content[start : start + chunk_length]
+                for start in range(0, len(message.content), chunk_length)
+            ]
+        else:
+            chunks = self.chunk_long_message(
+                message.content,
+                max_length=chunk_length,
+                chunk_length=chunk_length,
+            )
 
         if not chunks or all(not chunk.strip() for chunk in chunks):
             logger.debug(
@@ -336,6 +351,7 @@ class WhatsAppAdapter(ChannelAdapter):
             await self._clear_typing_status(api, message.user_id, is_group)
             return False
 
+        message_ids: list[str] = []
         try:
             for chunk_idx, chunk in enumerate(chunks):
                 send_result = await api.send_message(
@@ -353,6 +369,25 @@ class WhatsAppAdapter(ChannelAdapter):
                         f"Message ID: {message.id}, is_group: {is_group}"
                     )
                     return False
+                if native_meta:
+                    if send_result.get("ok") is not True or "error" in send_result:
+                        return False
+                    try:
+                        provider_id = acknowledged_message_id(send_result)
+                    except ValueError:
+                        return False
+                    if provider_id in message_ids:
+                        return False
+                    message_ids.append(provider_id)
+
+            if native_meta:
+                message.record_transport_acceptance(
+                    TransportAcceptance(
+                        provider="meta",
+                        message_ids=tuple(message_ids),
+                        chunk_size=chunk_length,
+                    )
+                )
 
             logger.debug(
                 f"WhatsAppAdapter: Message sent successfully to {message.user_id} "

@@ -60,3 +60,18 @@ async def test_native_request_metadata_cannot_invoke_adapter_escape_hatches() ->
     options = bus.publish.call_args.kwargs
     assert options["metadata"] == receipt
     assert options["require_adapter_ack"] is False
+
+
+@pytest.mark.asyncio
+async def test_external_checkpointed_reply_requires_a_response_bus() -> None:
+    from jvagent.memory.interaction import Interaction
+
+    interaction = Interaction(channel="whatsapp")
+    visitor = SimpleNamespace(channel="whatsapp", interaction=interaction)
+    result = await ReplyAction().publish(
+        "Confirmed only by an adapter",
+        visitor=visitor,
+        message_id="o.ResponseMessage.native",
+    )
+    assert result is False
+    assert not interaction.response and not interaction.has_emitted()

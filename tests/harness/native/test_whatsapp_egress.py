@@ -146,3 +146,167 @@ async def test_nonexecuting_notice_needs_live_origin_and_cannot_replay(
         assert await adapter.send(message) is live
     assert await adapter.send(message) is False
     assert api.send_message.await_count == int(live)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("deferred", [False, True])
+@pytest.mark.parametrize(
+    "outcome", ["accepted", "no_id", "duplicate_id", "provider_error"]
+)
+async def test_native_meta_reply_requires_and_records_every_chunk_acknowledgement(
+    monkeypatch: pytest.MonkeyPatch, deferred: bool, outcome: str
+) -> None:
+    from hashlib import sha256
+
+    from jvspatial import flush_deferred_entities
+
+    from jvagent.action.response.native_replay import replay_completed_replies
+    from jvagent.action.response.response_bus import ChannelDeliveryError, ResponseBus
+    from jvagent.action.whatsapp.modules.jvconnect_api import JvconnectWhatsAppAPI
+    from jvagent.action.whatsapp.modules.meta_api import META_TEXT_MAX_LENGTH
+    from jvagent.harness.recovery import NativeHistoryError, history_for_new_turn
+    from jvagent.memory.conversation import Conversation
+
+    monkeypatch.setenv("JVSPATIAL_ENABLE_DEFERRED_SAVES", str(deferred).lower())
+    conversation = await Conversation.create(
+        user_id="15555550100", session_id="session", channel="whatsapp"
+    )
+    turn = await conversation.create_interaction(
+        utterance="Reply from the test fixture", session_id=conversation.session_id
+    )
+    visitor = Visitor(
+        agent_id="agent",
+        _agent=SimpleNamespace(id="agent"),
+        user_id=conversation.user_id,
+        session_id=conversation.session_id,
+        channel="whatsapp",
+        conversation=conversation,
+        interaction=turn,
+    )
+    bind_verified_channel_sender(
+        visitor, agent_id="agent", sender=visitor.user_id, channel="whatsapp"
+    )
+    expected_chunks = [
+        "A" * META_TEXT_MAX_LENGTH,
+        "\n" + "B" * (META_TEXT_MAX_LENGTH - 1),
+        "tail",
+    ]
+    store = InteractionStepStore(turn, agent_id="agent")
+    with bind_dispatch_context(visitor):
+        agent = Agent(
+            TestModel(custom_output_text="".join(expected_chunks)),
+            capabilities=[
+                StepPersistence(store=store, metadata=store.registration_metadata())
+            ],
+        )
+        result = await agent.run(
+            turn.utterance, run_id="whatsapp-reply", conversation_id="session"
+        )
+    turn.native_run = {
+        "status": "pending_delivery",
+        "run_id": "whatsapp-reply",
+        "usage_complete": True,
+        "output": result.output,
+        "delivery": {
+            "version": 1,
+            "message_id": "o.ResponseMessage.whatsapp-reply",
+            "channel": "whatsapp",
+            "metadata": {},
+        },
+    }
+    await turn.save()
+    await flush_deferred_entities(turn, strict=True)
+
+    api = JvconnectWhatsAppAPI(
+        api_url="http://127.0.0.1:1",
+        session="1234",
+        token="fixture-only",
+    )
+    sent: list[str] = []
+
+    async def gateway(
+        method: str, path: str, *, json_body: dict[str, Any]
+    ) -> dict[str, Any]:
+        assert method == "POST" and path == "messages"
+        envelope = json_body["message"]
+        assert envelope["to"] == conversation.user_id and envelope["type"] == "text"
+        sent.append(envelope["text"]["body"])
+        provider_id = f"wamid.fixture-{len(sent)}"
+        if len(sent) == 2 and outcome != "accepted":
+            if outcome == "no_id":
+                return {"ok": True}
+            if outcome == "provider_error":
+                return {"ok": False, "error": "Fixture rejected the second chunk"}
+            provider_id = "wamid.fixture-1"
+        return {"messaging_product": "whatsapp", "messages": [{"id": provider_id}]}
+
+    monkeypatch.setattr(api, "_jvconnect_json", gateway)
+    monkeypatch.setattr(api, "set_typing_status", AsyncMock(return_value={"ok": True}))
+    action = SimpleNamespace(
+        agent_id="agent",
+        chunk_length=META_TEXT_MAX_LENGTH + 500,
+        is_configured=lambda: True,
+        api=AsyncMock(return_value=api),
+    )
+    bus = ResponseBus()
+    await bus.register_channel_adapter(WhatsAppAdapter(action=action))
+
+    async def interrupt_notification(message: ResponseMessage, session_id: str) -> None:
+        assert "wamid.fixture" not in str(message.to_dict())
+        raise ConnectionAbortedError("Interrupted after storing acceptance")
+
+    notification = AsyncMock(side_effect=interrupt_notification)
+    monkeypatch.setattr(bus, "_enqueue_and_notify", notification)
+    error = ConnectionAbortedError if outcome == "accepted" else ChannelDeliveryError
+    with pytest.raises(error):
+        await bus.publish(
+            session_id="session",
+            content=result.output,
+            channel="whatsapp",
+            interaction=turn,
+            interaction_id=turn.id,
+            user_id=conversation.user_id,
+            message_id="o.ResponseMessage.whatsapp-reply",
+            require_adapter_ack=True,
+        )
+
+    restored = await Interaction.find_one({"id": turn.id})
+    assert isinstance(restored, Interaction)
+    receipt = restored.native_run["delivery"].get("transport_acceptance")
+    arguments = {
+        "conversation_id": conversation.id,
+        "user_id": conversation.user_id,
+        "session_id": "session",
+        "conversation": conversation,
+    }
+    if outcome == "accepted":
+        assert receipt == {
+            "provider": "meta",
+            "message_ids": ["wamid.fixture-1", "wamid.fixture-2", "wamid.fixture-3"],
+            "chunk_size": META_TEXT_MAX_LENGTH,
+            "content_sha256": sha256(result.output.encode()).hexdigest(),
+        }
+        assert restored.response == result.output and restored.has_emitted()
+        assert restored.native_run["status"] == "pending_delivery"
+        history = await history_for_new_turn(restored, **arguments)
+        assert history.source == {
+            "source_run_id": "whatsapp-reply",
+            "frontier": "delivered",
+        }
+        assert sent == expected_chunks
+        notification.assert_awaited_once()
+        receipt["message_ids"].pop()
+        with pytest.raises(NativeHistoryError, match="requires reconciliation"):
+            await history_for_new_turn(restored, **arguments)
+    else:
+        assert receipt is None and not restored.response and not restored.has_emitted()
+        with pytest.raises(NativeHistoryError, match="requires reconciliation"):
+            await history_for_new_turn(restored, **arguments)
+        assert sent == expected_chunks[:2]
+        notification.assert_not_awaited()
+    assert [
+        frame
+        async for frame in replay_completed_replies(
+            conversation, user_id=conversation.user_id
+        )
+    ] == []

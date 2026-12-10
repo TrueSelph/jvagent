@@ -358,12 +358,25 @@ class ReplyAction(Action):
         """
         if not content:
             return False
+        from jvagent.action.interact.session_token import is_web_channel
+
+        channel = (
+            getattr(visitor, "channel", None)
+            or getattr(interaction, "channel", None)
+            or "default"
+        )
+        require_adapter_ack = (
+            message_id is not None
+            and (metadata or {}).get("native_local_only") is not True
+        )
         response_bus = getattr(visitor, "response_bus", None) if visitor else None
         has_bus = bool(
             response_bus and visitor and getattr(visitor, "session_id", None)
         )
 
         if not has_bus:
+            if require_adapter_ack and not is_web_channel(channel):
+                return False
             if transient or interaction is None:
                 return True
             # No bus means THIS is the egress — the text goes straight into
@@ -385,7 +398,6 @@ class ReplyAction(Action):
         if streaming:
             return True  # model already streamed via the bus
 
-        channel = getattr(visitor, "channel", "default") or "default"
         visitor_data = getattr(visitor, "data", None) or {} if visitor else {}
         if getattr(visitor, "_native_execution", False):
             # Native output metadata is explicit server policy. Forwarding
@@ -405,9 +417,7 @@ class ReplyAction(Action):
         }
         if message_id is not None:
             publish_options["message_id"] = message_id
-            publish_options["require_adapter_ack"] = not bool(
-                (metadata or {}).get("native_local_only")
-            )
+            publish_options["require_adapter_ack"] = require_adapter_ack
         from jvagent.tooling.context import bind_dispatch_context
 
         with bind_dispatch_context(visitor):

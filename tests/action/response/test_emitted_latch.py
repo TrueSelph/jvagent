@@ -160,6 +160,69 @@ async def test_required_adapter_rejection_fails_before_task_can_be_acknowledged(
 
 
 @pytest.mark.asyncio
+async def test_missing_external_adapter_refuses_before_claiming_the_reply() -> None:
+    bus = ResponseBus()
+    interaction = Interaction()
+    subscriber = AsyncMock()
+    await bus.subscribe("session-1", subscriber, receive_chunks=True)
+    options = {
+        "session_id": "session-1",
+        "content": "Saved answer",
+        "channel": "partner",
+        "interaction": interaction,
+        "interaction_id": interaction.id,
+        "message_id": "o.ResponseMessage.external",
+        "require_adapter_ack": True,
+    }
+    with pytest.raises(ChannelDeliveryError, match="adapter is unavailable"):
+        await bus.publish(**options)
+    assert interaction.has_emitted() is False and not interaction.response
+    subscriber.assert_not_awaited()
+    assert not bus._session_queues.get("session-1")
+
+    class AcceptingAdapter(ChannelAdapter):
+        async def send(self, message: ResponseMessage) -> bool:
+            return True
+
+    await bus.register_channel_adapter(AcceptingAdapter(channel="partner"))
+    message = await bus.publish(**options)
+    assert message.id == "o.ResponseMessage.external"
+    assert interaction.has_emitted() and interaction.response == "Saved answer"
+    subscriber.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stream", [False, True])
+async def test_external_ack_refuses_a_locally_routed_or_streaming_reply(
+    stream: bool,
+) -> None:
+    class AcceptingAdapter(ChannelAdapter):
+        async def send(self, message: ResponseMessage) -> bool:
+            return True
+
+    bus = ResponseBus()
+    adapter = AcceptingAdapter(channel="partner")
+    adapter.send = AsyncMock(return_value=True)
+    await bus.register_channel_adapter(adapter)
+    interaction = Interaction()
+    with pytest.raises(ChannelDeliveryError):
+        await bus.publish(
+            session_id="session-1",
+            content="Saved answer",
+            channel="partner",
+            interaction=interaction,
+            interaction_id=interaction.id,
+            message_id="o.ResponseMessage.external",
+            require_adapter_ack=True,
+            stream=stream,
+            metadata={"native_local_only": not stream},
+        )
+    adapter.send.assert_not_awaited()
+    assert interaction.has_emitted() is False and not interaction.response
+    assert not bus._session_queues.get("session-1")
+
+
+@pytest.mark.asyncio
 async def test_adapter_rejection_keeps_legacy_queue_behavior_without_required_ack():
     class RejectingAdapter(ChannelAdapter):
         async def send(self, message: ResponseMessage) -> bool:
