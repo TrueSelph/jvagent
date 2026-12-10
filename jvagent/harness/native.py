@@ -162,6 +162,8 @@ def build_native_agent(
             if isinstance(original, NativeMutationTool):
                 from pydantic_ai_harness.step_persistence import annotate_tool_effect
 
+                from jvagent.harness.mutation_tools import bind_mutation_effect
+
                 effect_key = await original.effect_identity(
                     run_id=ctx.run_id,
                     tool_call_id=ctx.tool_call_id,
@@ -186,7 +188,8 @@ def build_native_agent(
                     or effect.idempotency_key != effect_key
                 ):
                     raise RuntimeError("Mutation lacks an SDK effect record")
-                result = await original.call(**call_arguments)
+                with bind_mutation_effect(effect_key):
+                    result = await original.call(**call_arguments)
             else:
                 result = await original.call(**call_arguments)
             if result.is_error:

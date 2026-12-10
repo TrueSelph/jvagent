@@ -84,6 +84,7 @@ class LeadRecord(Node):
     user_id: str = attribute(indexed=True, default="")
     status: str = attribute(default="active")
     enrichment_status: str = attribute(default="none")
+    native_capture_receipt: str = attribute(default="")
     yaml_frontmatter: str = attribute(default="{}")
     required_fields: str = attribute(default="")
     missing_fields: str = attribute(default="")
@@ -142,7 +143,9 @@ class LeadRecord(Node):
         await self.set_yaml(merged)
         return False
 
-    async def update_yaml(self, updates: Dict[str, Any]) -> bool:
+    async def update_yaml(
+        self, updates: Dict[str, Any], *, native_capture_receipt: Optional[str] = None
+    ) -> bool:
         current = self.get_yaml()
         changed = False
         for key, value in updates.items():
@@ -154,7 +157,8 @@ class LeadRecord(Node):
                 current[key] = value
                 changed = True
         if changed:
-            await self.set_yaml(current)
+            self.yaml_frontmatter = json.dumps(current, indent=2, default=str)
+            self.last_updated = datetime.now(timezone.utc)
             missing = self.get_missing_fields()
             self.missing_fields = ", ".join(missing)
             total = len(self.get_required_fields())
@@ -165,6 +169,9 @@ class LeadRecord(Node):
                 self.enrichment_status = "partial"
             else:
                 self.enrichment_status = "none"
+        if native_capture_receipt is not None:
+            self.native_capture_receipt = native_capture_receipt
+        if changed or native_capture_receipt is not None:
             await self.save()
         return changed
 

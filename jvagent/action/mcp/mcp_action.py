@@ -916,6 +916,11 @@ class MCPAction(Action):
         """Return configured MCP server names."""
         return list(self._servers_by_name.keys())
 
+    def uses_caller_scoped_jvfs(self, server_name: str) -> bool:
+        """Whether the registered server uses our per-user storage protocol."""
+        entry = self._get_server_entry(server_name)
+        return entry.use_jvfs and entry.sandbox_user_scoped
+
     def get_client(self, server_name: str) -> MCPClientWrapper:
         """Get or create the MCP client wrapper for a configured server.
 

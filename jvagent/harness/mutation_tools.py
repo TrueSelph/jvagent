@@ -1,6 +1,8 @@
 """Reviewed mutation declarations; public SDK persistence owns execution."""
 
-from typing import Any, ClassVar
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Any, ClassVar, Iterator
 
 from jvagent.tooling.context import require_tool_visitor
 from jvagent.tooling.tool import Tool
@@ -8,6 +10,26 @@ from jvagent.tooling.tool_result import ToolResult
 
 MUTATION_EFFECT_PREFIX = "jv:mutation:"
 LEGACY_CONVERSATION_EFFECT = "jv:conversation-mutation:v1"
+
+
+_effect_key: ContextVar[str | None] = ContextVar("jv_sdk_effect_key", default=None)
+
+
+@contextmanager
+def bind_mutation_effect(key: str) -> Iterator[None]:
+    """Expose the persisted SDK effect identity to its domain adapter."""
+    token = _effect_key.set(key)
+    try:
+        yield
+    finally:
+        _effect_key.reset(token)
+
+
+def require_mutation_effect() -> str:
+    key = _effect_key.get()
+    if not key:
+        raise ValueError("Mutation requires its recorded SDK effect")
+    return key
 
 
 class MutationAccessDenied(PermissionError):

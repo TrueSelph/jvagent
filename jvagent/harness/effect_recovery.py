@@ -182,7 +182,10 @@ async def inspect_effect_recovery(
         interaction=interaction,
         channel=interaction.channel,
     )
-    result = await tool.verify_recovery(visitor=visitor, arguments=arguments)
+    from jvagent.harness.mutation_tools import bind_mutation_effect
+
+    with bind_mutation_effect(effect.idempotency_key):
+        result = await tool.verify_recovery(visitor=visitor, arguments=arguments)
     if (
         not isinstance(result, ToolReturn)
         or result.content is not None

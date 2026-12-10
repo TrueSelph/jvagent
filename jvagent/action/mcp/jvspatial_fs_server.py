@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import hashlib
 import json
 import logging
 import os
@@ -93,10 +94,15 @@ async def _read_text_file(
     return text if text else ""
 
 
-async def _write_file(path: str, content: str) -> str:
+async def _write_file(path: str, content: str, *, verify: bool = False) -> str:
     st = _get_storage()
     k = _full_key(path)
-    res = await st.save_file(k, content.encode("utf-8"))
+    encoded = content.encode("utf-8")
+    res = await st.save_file(k, encoded)
+    if verify:
+        if await st.get_file(k) != encoded:
+            raise ValueError("Stored file differs from the supplied content")
+        return "sha256:" + hashlib.sha256(encoded).hexdigest()
     return f"Wrote {k} (size={res.get('size', len(content)) if isinstance(res, dict) else len(content)})"
 
 
@@ -224,8 +230,8 @@ def _run_fastmcp() -> None:
             "Before writing, call describe_workspace if you do not yet know the sandbox path."
         )
     )
-    async def write_file(path: str, content: str) -> str:
-        return await _write_file(path, content)
+    async def write_file(path: str, content: str, verify: bool = False) -> str:
+        return await _write_file(path, content, verify=verify)
 
     @mcp.tool(description="Create a directory (storage-backed marker for S3).")
     async def create_directory(path: str) -> str:

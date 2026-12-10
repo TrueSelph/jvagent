@@ -239,10 +239,24 @@ async def _sync_mcp(
         return ok, msg
 
     try:
+        from jvagent.action.mcp.mcp_action import MCPAction, normalize_call_result
+
+        expected = None
+        if (
+            isinstance(mcp_action, MCPAction)
+            and tool_name == "write_file"
+            and mcp_action.uses_caller_scoped_jvfs(server_name)
+        ):
+            content = resolved_args.get("content")
+            if not isinstance(content, str):
+                return False, "Bundled filesystem lead writes require text content"
+            expected = "sha256:" + hashlib.sha256(content.encode("utf-8")).hexdigest()
+            resolved_args = {**resolved_args, "verify": True}
         call_result = await client.call_tool(tool_name, resolved_args)
-        from jvagent.action.mcp.mcp_action import normalize_call_result
 
         norm = normalize_call_result(call_result, tool_name)
+        if expected is not None and (norm.is_error or norm.text != expected):
+            return False, "Stored lead file could not be verified"
         if norm.is_error:
             return False, f"MCP error: {norm.text}"
         return True, "ok"

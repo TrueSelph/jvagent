@@ -151,3 +151,111 @@ async def test_local_capture_validates_before_graph_access(
     action.sync_destinations = [{"server": "fixture"}]
     with pytest.raises(ValueError, match="without skill hooks or sync"):
         await action.get_native_tools()
+
+
+@pytest.mark.asyncio
+async def test_interrupted_local_capture_recovers_only_its_own_durable_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    from jvagent.action.leadgen import native_capture
+    from jvagent.harness import effect_recovery
+    from jvagent.harness.step_store import InteractionStepStore
+
+    user = await User.create(memory_id="memory", user_id="caller")
+    conversation = await Conversation.create(user_id="caller", session_id="session")
+    await user.connect(conversation, direction="out")
+    interaction = await conversation.add_interaction(
+        utterance="Capture", session_id="session"
+    )
+    interaction.native_run = {"run_id": "capture-run", "status": "running"}
+    await interaction.save()
+    action = await LeadGenAction.create(
+        agent_id="agent",
+        native_local_capture=True,
+        default_fields={"interest": {"merge": True}},
+    )
+    host = SimpleNamespace(id="agent", get_actions=AsyncMock(return_value=[action]))
+    monkeypatch.setattr(Conversation, "get_agent", AsyncMock(return_value=host))
+    visitor = SimpleNamespace(
+        _agent=host,
+        user_id="caller",
+        session_id="session",
+        channel="default",
+        conversation=conversation,
+        interaction=interaction,
+    )
+    profile = await LeadRecord.get_or_create_for_user(user)
+    await profile.set_yaml({"interest": "old"})
+    directory = tmp_path / "capture"
+    directory.mkdir()
+    (directory / "SKILL.md").write_text(
+        "---\nname: capture\ndescription: Capture\nallowed-tools: [leadgen__capture]\n---\nSave interest.\n"
+    )
+
+    async def allow(name: Any) -> bool:
+        return True
+
+    def respond(messages: Any, info: Any) -> ModelResponse:
+        return ModelResponse(
+            parts=[
+                ToolCallPart(
+                    "leadgen__capture",
+                    {"fields": {"interest": "new"}},
+                    tool_call_id="capture-call",
+                )
+            ]
+        )
+
+    flush = native_capture.flush_deferred_entities
+    writes = []
+
+    async def interrupt_after_save(record: LeadRecord, *, strict: bool) -> None:
+        await flush(record, strict=strict)
+        writes.append(record.id)
+        raise asyncio.CancelledError()
+
+    monkeypatch.setattr(native_capture, "flush_deferred_entities", interrupt_after_save)
+    sdk = build_native_agent(
+        FunctionModel(respond),
+        skill_directory=directory,
+        tools=await action.get_native_tools(),
+        access_check=allow,
+        tool_access_check=allow,
+        step_store=InteractionStepStore(interaction, agent_id="agent"),
+        instructions="Capture",
+        conversation_id="session",
+    )
+    with bind_dispatch_context(visitor), pytest.raises(asyncio.CancelledError):
+        await sdk.run("Capture", run_id="capture-run", conversation_id="session")
+    monkeypatch.setattr(
+        effect_recovery, "require_dead_native_owner", lambda metadata: None
+    )
+    readback = await LeadRecord.get_for_user(user)
+    assert readback and readback.get_yaml() == {"interest": "old, new"}
+    # Resolve a fresh persisted Action for operator verification.
+    host.get_actions.return_value = [await LeadGenAction.get(action.id)]
+
+    async def inspect() -> Any:
+        return await effect_recovery.inspect_effect_recovery(interaction, conversation)
+
+    inspection = await inspect()
+    assert inspection.facts["verified_result"] == {
+        "status": "verified",
+        "fields_verified": ["interest"],
+    }
+    assert "old, new" not in str(inspection.facts)
+    assert writes == [readback.id]
+    await readback.update_yaml({"interest": "changed"})
+    with pytest.raises(ValueError, match="matching durable receipt"):
+        await inspect()
+    await readback.update_yaml(
+        {"interest": "old, new"}, native_capture_receipt="another-call"
+    )
+    with pytest.raises(ValueError, match="matching durable receipt"):
+        await inspect()
+    host.get_actions.return_value[0].default_fields = {"interest": {"merge": False}}
+    with pytest.raises(ValueError, match="resource is unbound or changed"):
+        await inspect()

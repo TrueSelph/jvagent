@@ -144,3 +144,59 @@ def test_bundled_stdio_configuration_is_storage_scoped(
     else:
         assert config["JVSPATIAL_S3_BUCKET_NAME"] == "qa-bucket"
         assert "JVSPATIAL_FILES_ROOT_PATH" not in config
+
+
+@pytest.mark.asyncio
+async def test_verified_write_checks_persisted_bytes_and_rejects_stale_data(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import hashlib
+    from unittest.mock import AsyncMock
+
+    from jvagent.action.mcp import jvspatial_fs_server as server
+
+    store = AsyncMock()
+    monkeypatch.setattr(server, "_get_storage", lambda: store)
+    content = " résumé\n"
+    data = content.encode("utf-8")
+    store.get_file.return_value = data
+    assert await server._write_file("lead.json", content, verify=True) == (
+        "sha256:" + hashlib.sha256(data).hexdigest()
+    )
+    store.save_file.assert_awaited_once_with("lead.json", data)
+    store.get_file.assert_awaited_once_with("lead.json")
+    store.get_file.return_value = data.strip()
+    with pytest.raises(ValueError, match="differs"):
+        await server._write_file("lead.json", content, verify=True)
+
+
+@pytest.mark.asyncio
+async def test_reference_sync_rejects_positive_ack_without_readback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from jvagent.action.leadgen import sync
+    from jvagent.action.mcp.mcp_action import MCPAction
+
+    mcp = MCPAction()
+    client = AsyncMock()
+    client.call_tool.return_value = SimpleNamespace(
+        isError=False, content=[{"type": "text", "text": "Wrote lead.json"}]
+    )
+    monkeypatch.setattr(MCPAction, "ensure_servers", AsyncMock())
+    monkeypatch.setattr(
+        MCPAction, "get_client_for_user", AsyncMock(return_value=client)
+    )
+    monkeypatch.setattr(MCPAction, "uses_caller_scoped_jvfs", lambda self, name: True)
+    entry = {
+        "server": "leadfile",
+        "tool": "write_file",
+        "arguments": {"path": "lead.json", "content": "Lead: {name}"},
+    }
+    ok, message = await sync._sync_mcp(mcp, entry, {"name": "Avery"}, "fixture")
+    assert not ok and message == "Stored lead file could not be verified"
+    client.call_tool.assert_awaited_once_with(
+        "write_file", {"path": "lead.json", "content": "Lead: Avery", "verify": True}
+    )
