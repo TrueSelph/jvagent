@@ -51,6 +51,7 @@ class NativeSkillCatalog:
         self.tool_owners: dict[str, set[str]] = {}
         self.contract_owners: set[str] = set()
         self.primary: str | None = None
+        self.entry_skills: list[str] = []
         for path in paths:
             assert path is not None
             directory = path.resolve(strict=True)
@@ -64,10 +65,6 @@ class NativeSkillCatalog:
                 supported_output_contracts=SUPPORTED_OUTPUT_CONTRACTS,
             )
             name = metadata["name"]
-            if name != directory.name:
-                raise ValueError(
-                    "Skill name must match its directory for official Skills loading"
-                )
             if name in self.metadata:
                 raise ValueError("Duplicate configured skill names")
             self.directories.append(directory)
@@ -76,7 +73,7 @@ class NativeSkillCatalog:
                 Skills(
                     ".",
                     include=[name],
-                    workspace=projected_workspace(directory, document),
+                    workspace=projected_workspace(directory, document, name=name),
                 )
             )
             for tool in metadata.get("allowed-tools", []):
@@ -85,6 +82,8 @@ class NativeSkillCatalog:
                 self.contract_owners.add(name)
             if primary is not None:
                 self.primary = name
+            if name != directory.name and metadata.get("always-active") is True:
+                self.entry_skills.append(name)
         self.allowed_names = frozenset(self.tool_owners)
         # evidence_required is currently the only admitted output contract.
         self.policy = (

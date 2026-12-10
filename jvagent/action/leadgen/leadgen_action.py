@@ -31,6 +31,7 @@ class LeadGenAction(Action):
     binds_tools_to_visitor: bool = True
 
     native_local_capture: bool = attribute(default=False)
+    native_scoped_capture_skills: list[str] = attribute(default_factory=list)
 
     default_fields: Dict[str, Dict[str, Any]] = attribute(
         default_factory=dict,
@@ -112,14 +113,25 @@ class LeadGenAction(Action):
             await self._discover_specs()
         return build_tools(self)
 
+    async def get_native_skill_bases(self) -> dict[str, Any]:
+        from .native_storage import native_skill_bases
+
+        return native_skill_bases() if self.native_scoped_capture_skills else {}
+
     async def get_native_tools(self) -> list[Tool]:
-        """Admit status and explicit-permission profile reads only."""
+        """Admit reads and the operator-selected capture profile."""
         tools = {tool.name: tool for tool in await self.get_tools()}
         retrieve = tools["leadgen__retrieve"]
+        scoped_aliases = {
+            name.replace("_", "-") for name in self.native_scoped_capture_skills
+        }
 
         async def read_profile(*, visitor: Any, skill: str | None = None) -> str:
             return await engine.handle_retrieve(
-                self, skill=skill, visitor=visitor, read_only=True
+                self,
+                skill=skill.replace("-", "_") if skill in scoped_aliases else skill,
+                visitor=visitor,
+                read_only=True,
             )
 
         reads = [
@@ -137,6 +149,10 @@ class LeadGenAction(Action):
             ),
         ]
 
+        if self.native_scoped_capture_skills:
+            from .native_capture import scoped_capture_tool
+
+            return [*reads, await scoped_capture_tool(self)]
         if not self.native_local_capture:
             return reads
         from .native_capture import local_capture_tool

@@ -1527,7 +1527,7 @@ def test_canonical_skill_with_unreviewed_action_base_remains_blocked(app: Path) 
     asset.write_text(
         asset.read_text().replace(
             "description: Answer",
-            "description: Answer\nextends: action:jvagent/leadgen",
+            "description: Answer\nextends: action:demo/unreviewed",
         )
     )
     report, candidate = plan_harness_migration(app, "demo/bot", skill="answer")
@@ -1749,3 +1749,71 @@ def test_reference_page_context_model_service_review(
     else:
         assert not report["blockers"]
         assert page in candidate["actions"]
+
+
+def test_stock_leadgen_requires_review_when_filesystem_tools_are_visible(
+    tmp_path: Path,
+) -> None:
+    import shutil
+
+    source = (
+        Path(__file__).resolve().parents[2]
+        / "examples/jvagent_app/agents/jvagent/leadgen_agent"
+    )
+    agent = tmp_path / "agents/jvagent/leadgen_agent"
+    shutil.copytree(source, agent)
+    report, candidate = plan_harness_migration(
+        tmp_path,
+        "jvagent/leadgen_agent",
+        operator_managed_skills=True,
+        retire_unused_services=["jvagent/openai_lm"],
+    )
+    assert candidate is None
+    assert report["leadgen_scoped_capture_skills"] == [
+        "product_inquiry_leads",
+        "example_leadgen",
+    ]
+    assert any("reviewed native_read_tools" in reason for reason in report["blockers"])
+
+    config = agent / "agent.yaml"
+    document = yaml.safe_load(config.read_text())
+    actions = {value["action"]: value for value in document["actions"]}
+    owner = actions["jvagent/orchestrator"]["context"]
+    owner.update(
+        skills=["product_inquiry_leads", "example_leadgen"],
+        vision=False,
+        model="gpt-4.1",
+        model_action_type="OpenAILanguageModelAction",
+    )
+    document["actions"] = [
+        actions[name]
+        for name in (
+            "jvagent/orchestrator",
+            "jvagent/leadgen",
+            "jvagent/mcp",
+            "jvagent/openai_lm",
+            "jvagent/reply",
+        )
+    ]
+    model = actions["jvagent/openai_lm"]["context"]
+    model.pop("model")
+    model.pop("temperature")
+    actions["jvagent/mcp"]["context"]["servers"][0]["show_tools"] = False
+    config.write_text(yaml.safe_dump(document, sort_keys=False))
+    report, candidate = plan_harness_migration(tmp_path, "jvagent/leadgen_agent")
+    assert report["blockers"] == [] and candidate is not None
+    capture = next(a for a in candidate["actions"] if a["action"] == "jvagent/leadgen")
+    assert (
+        capture["context"]["native_scoped_capture_skills"]
+        == report["leadgen_scoped_capture_skills"]
+    )
+
+    source_hook = agent / "skills/example_leadgen/scripts/custom_tools.py"
+    source_hook.write_text(
+        source_hook.read_text() + "\n# changed sources require review\n"
+    )
+    report, candidate = plan_harness_migration(tmp_path, "jvagent/leadgen_agent")
+    assert candidate is None
+    assert any(
+        "reviewed native LeadGen capture" in reason for reason in report["blockers"]
+    )

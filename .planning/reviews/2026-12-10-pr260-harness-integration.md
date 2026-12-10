@@ -138,3 +138,13 @@ A separate installed-wheel rehearsal at `aa37bacc` used GPT-4.1 to merge a synth
 ## Vision service selection before cutover
 
 The reference Vision Action now resolves an explicitly selected provider on its owning agent. An unavailable turn-level provider or named deployment service skips interpretation. A wheel rehearsal sent a synthetic red image to the configured GPT-4o service and received “red”. With that same OpenAI service still enabled, selecting an unavailable Ollama service in either configuration produced an empty interpretation. Independent Vision retirement on the full LeadGen graph remains a separate migration gate. See `jvagent/action/vision/vision_action.py:46`, `jvagent/action/vision/vision_action.py:95` and `tests/action/test_vision_action.py:107`.
+
+## Native reference LeadGen capture
+
+The migration planner now admits the Action base and local storage policy for both reference LeadGen skills. The official SDK uses `product-inquiry-leads` and `example-leadgen` as catalog identifiers while the authored directories retain their legacy names. The projected catalog exposes the reviewed instructions. A matching host permission is still required to capture a lead. See `jvagent/harness/skill_assets.py:204` and `jvagent/cli/harness_migration_skills.py:97`.
+
+The native capture adapter binds the selected skill, graph caller and configured local destination before writing. The bundled reference hook sources are checked against the reviewed versions. Native enrichment fills name and phone from authenticated WhatsApp ingress. The regression fixture also supplies a WhatsApp channel label without verified ingress and observes only the fields explicitly submitted. See `jvagent/action/leadgen/native_capture.py:267` and `tests/harness/native/test_leadgen_status.py`.
+
+The SDK mutation writes the graph receipt, then verifies the exact caller-scoped file bytes when the storage threshold is met. Interrupted captures qualify for operator readback only while the recorded profile and, when applicable, its file agree. A changed file vetoes recovery in the test for each stock skill. See `jvagent/action/leadgen/native_capture.py:214` and `jvagent/action/leadgen/native_storage.py:180`.
+
+The full reference candidate still requires review of its general filesystem MCP surface, independent Vision migration and retiring model services. The focused migration can retain a bundled destination already configured with `show_tools: false`. The planner reports a blocker if a general model-facing MCP surface remains unqualified. See `jvagent/cli/harness_migrate.py:179`.

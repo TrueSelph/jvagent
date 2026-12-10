@@ -283,9 +283,10 @@ def build_native_agent(
         admitted.append(adapt(tool))
 
     def skill_library(path: Path) -> Any:
-        _, asset = project_skill(path, action_bases=action_skill_bases)
+        metadata, asset = project_skill(path, action_bases=action_skill_bases)
+        name = metadata["name"]
         return Skills(
-            ".", include=[path.name], workspace=projected_workspace(path, asset)
+            ".", include=[name], workspace=projected_workspace(path, asset, name=name)
         )
 
     skill_libraries = list(catalog.libraries)
@@ -311,8 +312,9 @@ def build_native_agent(
                     or not child_catalog.skills[0].model_invocable
                 ):
                     raise ValueError("Configured skill is not model-invocable: child")
-            if catalog.primary is not None:
-                ctx.load_capability(catalog.primary)
+            for name in dict.fromkeys([*catalog.entry_skills, catalog.primary]):
+                if name is not None:
+                    ctx.load_capability(name)
 
         async def prepare_tools(
             self, ctx: RunContext[Any], tool_defs: list[Any]

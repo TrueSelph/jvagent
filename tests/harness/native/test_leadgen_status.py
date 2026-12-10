@@ -259,3 +259,153 @@ async def test_interrupted_local_capture_recovers_only_its_own_durable_write(
     host.get_actions.return_value[0].default_fields = {"interest": {"merge": False}}
     with pytest.raises(ValueError, match="resource is unbound or changed"):
         await inspect()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "skill_name, verified_sender",
+    [("product_inquiry_leads", True), ("example_leadgen", False)],
+)
+async def test_scoped_capture_uses_stock_skill_and_requires_file_readback(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    skill_name: str,
+    verified_sender: bool,
+) -> None:
+    from datetime import datetime, timezone
+    from unittest.mock import AsyncMock
+
+    import yaml
+    from jvspatial.storage.interfaces.local import LocalFileInterface
+
+    from jvagent.action.leadgen import native_storage
+    from jvagent.action.mcp.mcp_action import MCPAction
+    from jvagent.core.app import App
+    from jvagent.harness.effect_recovery import inspect_effect_recovery
+    from jvagent.harness.step_store import InteractionStepStore
+    from jvagent.tooling.channel_identity import bind_verified_channel_sender
+
+    source = (
+        Path(__file__).resolve().parents[3]
+        / "examples/jvagent_app/agents/jvagent/leadgen_agent"
+    )
+    config = {
+        a["action"]: a["context"]
+        for a in yaml.safe_load((source / "agent.yaml").read_text())["actions"]
+    }
+    fixture = LocalFileInterface(root_dir=str(tmp_path / "files"))
+    monkeypatch.setenv("JVSPATIAL_FILES_ROOT_PATH", str(fixture.root_dir))
+    monkeypatch.setattr(
+        App,
+        "get",
+        AsyncMock(
+            return_value=SimpleNamespace(
+                file_storage_enabled=True,
+                get_file_interface=AsyncMock(return_value=fixture),
+                now=AsyncMock(side_effect=lambda: datetime.now(timezone.utc)),
+            )
+        ),
+    )
+    action = LeadGenAction(
+        agent_id="agent",
+        native_scoped_capture_skills=[skill_name],
+        **config["jvagent/leadgen"],
+    )
+    action._registry.discover([str(source / "skills")])
+    destination = MCPAction(agent_id="agent", **config["jvagent/mcp"])
+    monkeypatch.setattr(
+        LeadGenAction, "get_action", AsyncMock(return_value=destination)
+    )
+    user = await User.create(
+        user_id="12025550101", name="Avery Vale", memory_id="memory"
+    )
+    conv = await Conversation.create(user_id=user.user_id, session_id="session")
+    await user.connect(conv, direction="out")
+    turn = await conv.add_interaction(
+        utterance="Fixture lead", session_id="session", channel="whatsapp"
+    )
+    turn.native_run = {"status": "running", "run_id": "lead-file"}
+    await turn.save()
+    host = SimpleNamespace(id="agent", get_actions=AsyncMock(return_value=[action]))
+    monkeypatch.setattr(Conversation, "get_agent", AsyncMock(return_value=host))
+
+    class Visitor:
+        _agent = host
+        agent_id = host.id
+        user_id = user.user_id
+        session_id = "session"
+        channel = "whatsapp"
+        interaction = turn
+        conversation = conv
+
+    visitor = Visitor()
+    if verified_sender:
+        bind_verified_channel_sender(
+            visitor, agent_id="agent", sender=user.user_id, channel="whatsapp"
+        )
+    else:
+        visitor._public_identity = object()
+
+    native_name = skill_name.replace("_", "-")
+    fields = {"interested_products": "trial"}
+    if not verified_sender:
+        fields.update(full_name="Robin Vale", email="robin@example.invalid")
+    args = {"fields": fields, "skill": native_name}
+
+    def respond(messages: Any, info: Any) -> ModelResponse:
+        assert "leadgen__capture" in {t.name for t in info.function_tools}
+        return ModelResponse(
+            parts=[ToolCallPart("leadgen__capture", args, tool_call_id="capture")]
+        )
+
+    async def allow(name: Any) -> bool:
+        return True
+
+    # Interrupt the adapter after storage so the SDK has a started effect only.
+    import asyncio
+
+    original_store = native_storage.store_file
+
+    async def interrupted(*args: Any) -> None:
+        await original_store(*args)
+        raise asyncio.CancelledError()
+
+    monkeypatch.setattr(native_storage, "store_file", interrupted)
+    sdk = build_native_agent(
+        FunctionModel(respond),
+        skill_directory=source / "skills" / skill_name,
+        action_skill_bases=await action.get_native_skill_bases(),
+        tools=await action.get_native_tools(),
+        access_check=allow,
+        tool_access_check=allow,
+        available_actions=["LeadGenAction", "MCPAction"],
+        step_store=InteractionStepStore(turn, agent_id=host.id),
+        instructions="Capture",
+        conversation_id=conv.session_id,
+    )
+    with bind_dispatch_context(visitor), pytest.raises(asyncio.CancelledError):
+        await sdk.run(
+            turn.utterance, run_id="lead-file", conversation_id=conv.session_id
+        )
+    profile = (await LeadRecord.get_for_user(user)).get_yaml()
+    expected_contact = (
+        {"name": "Avery Vale", "phone": user.user_id}
+        if verified_sender
+        else {"name": "Robin Vale", "email": "robin@example.invalid"}
+    )
+    assert profile == {"interested_products": "trial", **expected_contact}
+    (path,) = fixture.root_dir.rglob("lead.json")
+    assert path.parent.name == user.user_id
+    assert json.loads(path.read_text().removeprefix("Lead profile: ")) == profile
+    monkeypatch.setattr(
+        "jvagent.harness.effect_recovery.require_dead_native_owner",
+        lambda metadata: None,
+    )
+    receipt = await inspect_effect_recovery(turn, conv)
+    assert receipt.facts["verified_result"] == {
+        "status": "verified",
+        "storage": "scoped-file",
+    }
+    path.write_text("superseded")
+    with pytest.raises(ValueError, match="differs"):
+        await inspect_effect_recovery(turn, conv)

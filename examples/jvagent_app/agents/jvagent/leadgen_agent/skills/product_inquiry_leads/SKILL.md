@@ -1,5 +1,6 @@
 ---
 name: product_inquiry_leads
+native-name: product-inquiry-leads
 description: >-
   Capture product inquiry leads conversationally and sync to configured MCP
   destinations when name plus phone or email are collected.

@@ -3,7 +3,7 @@
   "scope": "Git-tracked working-tree declarations and companions; untracked deployments are not covered",
   "qualification": "Source coverage only; no SDK preflight, execution or compatibility approval",
   "totals": {
-    "skills": 38,
+    "skills": 39,
     "action_manifests": 61,
     "agent_declarations": 2
   },
@@ -12,7 +12,7 @@
       {
         "path": "examples/jvagent_app/agents/jvagent/leadgen_agent/skills/example_leadgen/SKILL.md",
         "scope": "app-example",
-        "sha256": "sha256:fc2e253963451fb50e654f7c6791d1046223cdf16d628a70bda3ee847101d6b6",
+        "sha256": "sha256:859c2c0938daa61a043838996f87ab620203a69a9bd0393602178bcc0cbedd9e",
         "name": "example_leadgen",
         "spec": null,
         "extends": "action:jvagent/leadgen",
@@ -31,6 +31,7 @@
           "extends",
           "leadgen",
           "name",
+          "native-name",
           "requires-actions",
           "tags"
         ],
@@ -94,7 +95,7 @@
       {
         "path": "examples/jvagent_app/agents/jvagent/leadgen_agent/skills/product_inquiry_leads/SKILL.md",
         "scope": "app-example",
-        "sha256": "sha256:0603c34934fc834d456c42bc4b4a8bdc855b058d18f5296c9db80b705c588f65",
+        "sha256": "sha256:ad245a712975ecb04f19a3e4f13aed05d46bd79f21af662e47a6cf624a1a2727",
         "name": "product_inquiry_leads",
         "spec": null,
         "extends": "action:jvagent/leadgen",
@@ -113,6 +114,7 @@
           "extends",
           "leadgen",
           "name",
+          "native-name",
           "requires-actions",
           "tags"
         ],
@@ -532,8 +534,8 @@
           "description",
           "name"
         ],
-        "tracked_directory_files": 20,
-        "tracked_directory_digest": "sha256:ce8c1a3277616be2ff6a1055a0f4c2f326e1cbade730758ec0f09c52023c450b"
+        "tracked_directory_files": 22,
+        "tracked_directory_digest": "sha256:25cce0a35fdedf6eca560957d33f993c27dbca2d2614e25c34ff18586954c4b5"
       },
       {
         "path": "jvagent/action/leadgen/examples/example_leadgen/SKILL.md",
@@ -562,6 +564,29 @@
         ],
         "tracked_directory_files": 1,
         "tracked_directory_digest": "sha256:89714a80c625b1bf8973052f8d5e9b7720e8c4bb0b653d3a5d86ce9a9598f16b"
+      },
+      {
+        "path": "jvagent/action/leadgen/native_skill/SKILL.md",
+        "scope": "package",
+        "sha256": "sha256:363cf51069f13ab3ebb22963480884ee11b0d337676cd5b62215dc6e682ac2a4",
+        "name": "leadgen-base",
+        "spec": null,
+        "extends": null,
+        "byte_order_mark": false,
+        "policy_fields": {
+          "allowed-tools": [
+            "leadgen__capture",
+            "leadgen__retrieve",
+            "leadgen__status"
+          ]
+        },
+        "metadata_keys": [
+          "allowed-tools",
+          "description",
+          "name"
+        ],
+        "tracked_directory_files": 0,
+        "tracked_directory_digest": "sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
       },
       {
         "path": "jvagent/skills/answer/SKILL.md",
@@ -1317,8 +1342,8 @@
         "sha256": "sha256:7e0f2f6665a3f25b27f9e962246b7d48b724bfff9e48a5881b9326fbf847074b",
         "name": "jvagent/leadgen",
         "archetype": "LeadGenAction",
-        "tracked_directory_files": 20,
-        "tracked_directory_digest": "sha256:e3065564496a9c01af912f75f17a3cc642338d402e407439aa0125442ac7b712"
+        "tracked_directory_files": 22,
+        "tracked_directory_digest": "sha256:ed73f3f96bf41db4a0c483d52ee7f1be8cc4dc84d56855dabf0fb2403b5c8558"
       },
       {
         "path": "jvagent/action/mcp/info.yaml",
@@ -1756,7 +1781,7 @@
           }
         ],
         "tracked_directory_files": 11,
-        "tracked_directory_digest": "sha256:f7107cc0dc9ae409c65971da2f93ed1fd52e58d9a4817c439363d2a79496b805"
+        "tracked_directory_digest": "sha256:f1dfb228a87a1e2b85f859424d9cf8812ad5ac45a9592937bc21bf8becab5efc"
       },
       {
         "path": "examples/jvagent_app/agents/jvagent/orchestrator_agent/agent.yaml",

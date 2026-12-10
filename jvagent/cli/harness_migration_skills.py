@@ -94,6 +94,29 @@ def _review_interview_policy(
         )
 
 
+def _review_leadgen_policy(
+    directory: Path, actions: Sequence[dict[str, Any]], report: dict[str, Any]
+) -> None:
+    from jvagent.action.leadgen.leadgen_action import LeadGenAction
+    from jvagent.action.leadgen.native_storage import qualify_spec, validate_mcp_binding
+
+    leads = [a for a in actions if a["action"] == "jvagent/leadgen"]
+    destinations = [a for a in actions if a["action"] == "jvagent/mcp"]
+    if len(leads) != 1 or len(destinations) != 1:
+        raise ValueError("LeadGen needs unique Action and destination declarations")
+    lead = leads[0].get("context", {})
+    mcp = destinations[0].get("context", {})
+    if (
+        not isinstance(lead, dict)
+        or not isinstance(mcp, dict)
+        or lead.get("enabled", True) is not True
+    ):
+        raise ValueError("LeadGen capture requires an enabled Action and destination")
+    validate_mcp_binding(mcp)
+    qualify_spec(LeadGenAction(**lead), directory)
+    report.setdefault("leadgen_scoped_capture_skills", []).append(directory.name)
+
+
 def migrate_skill_selection(
     root: Path,
     agent_directory: Path,
@@ -188,8 +211,10 @@ def migrate_skill_selection(
             effective, document = project_skill(directory, action_bases=action_bases)
             catalog = await Skills(
                 ".",
-                include=[directory.name],
-                workspace=projected_workspace(directory, document),
+                include=[effective["name"]],
+                workspace=projected_workspace(
+                    directory, document, name=effective["name"]
+                ),
             ).load()
             if len(catalog.skills) != 1 or not catalog.skills[0].model_invocable:
                 raise ValueError("Selected skill requires official format migration")
@@ -217,7 +242,8 @@ def migrate_skill_selection(
             if (
                 isinstance(extension, str)
                 and extension.startswith("action:")
-                and extension != "action:jvagent/interview"
+                and extension
+                not in {"action:jvagent/interview", "action:jvagent/leadgen"}
             ):
                 blockers.append(
                     f"Selected skill {index} extends an Action without a reviewed native skill base"
@@ -245,6 +271,10 @@ def migrate_skill_selection(
                 bases = {}
                 if extension == "action:jvagent/interview":
                     from jvagent.action.interview.native import native_skill_bases
+
+                    bases = native_skill_bases()
+                elif extension == "action:jvagent/leadgen":
+                    from jvagent.action.leadgen.native_storage import native_skill_bases
 
                     bases = native_skill_bases()
                 metadata = asyncio.run(validate(directory, bases))
@@ -324,6 +354,17 @@ def migrate_skill_selection(
                 continue
             if extension == "action:jvagent/interview" or "interview" in metadata:
                 _review_interview_policy(directory, actions, index, report)
+            if extension == "action:jvagent/leadgen":
+                try:
+                    _review_leadgen_policy(directory, actions, report)
+                except (TypeError, ValueError, OSError):
+                    blockers.append(
+                        f"Selected skill {index} needs reviewed native LeadGen capture and destination policy"
+                    )
+                    continue
+                report["required_review"].append(
+                    "Rehearse native LeadGen with local caller storage and named capture permission"
+                )
             refs.append(
                 str(directory.relative_to(root))
                 if name in app

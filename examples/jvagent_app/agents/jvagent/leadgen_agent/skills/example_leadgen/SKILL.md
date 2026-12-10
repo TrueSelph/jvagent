@@ -1,5 +1,6 @@
 ---
 name: example_leadgen
+native-name: example-leadgen
 description: >-
   Reference lead capture skill. Collects name, organization, contact info, and
   product interest. Demonstrates leadgen frontmatter, validators, hooks, and MCP sync.

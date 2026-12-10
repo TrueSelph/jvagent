@@ -37,6 +37,8 @@ _REVIEWED_CONSUMERS = {
     "jvagent/mcp",
     "jvagent/task_monitor",
     "jvagent/interview",
+    "jvagent/leadgen",
+    "jvagent/ui",
     "jvagent/page_context",
     "jvagent/access_control",
     "jvagent/access_control_action",
@@ -172,6 +174,16 @@ def _retire_controls(
             for action in mcp_actions:
                 configured = action.get("context", {})
                 if isinstance(configured, dict) and configured.get("enabled") is False:
+                    continue
+                if (
+                    report.get("leadgen_scoped_capture_skills")
+                    and isinstance(configured, dict)
+                    and isinstance(configured.get("servers"), list)
+                    and len(configured["servers"]) == 1
+                    and configured["servers"][0].get("show_tools") is False
+                ):
+                    # The planner has already matched the bundled LeadGen sink.
+                    # A storage-only destination has no legacy model tool surface.
                     continue
                 reviewed = (
                     configured.get("native_read_tools")
@@ -907,7 +919,6 @@ def plan_harness_migration(
         _retire_skill_hub(actions, report)
     intro = _migrate_intro(actions, context, report)
     _migrate_pageindex_profile(actions, pageindex_model, report)
-    _retire_controls(context, report, mode, actions)
     _review_page_context(actions, context, report)
     retire_vision = migrate_vision(context, actions, report)
     tier = context.get("tool_tier", "standard")
@@ -964,6 +975,7 @@ def plan_harness_migration(
     skill_settings = migrate_skill_selection(
         root, source.parent, context, skill, report, actions=actions
     )
+    _retire_controls(context, report, mode, actions)
     model = context.get("model")
     model_action = context.get("model_action_type", "OpenAILanguageModelAction")
     if (
@@ -1176,6 +1188,12 @@ def plan_harness_migration(
         "context": target,
     }
     for action in candidate["actions"]:
+        if action["action"] == "jvagent/leadgen" and report.get(
+            "leadgen_scoped_capture_skills"
+        ):
+            action.setdefault("context", {})["native_scoped_capture_skills"] = report[
+                "leadgen_scoped_capture_skills"
+            ]
         settings = action.get("context")
         if isinstance(settings, dict):
             for key in action_settings.get(action["action"], ()):

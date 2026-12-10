@@ -146,6 +146,21 @@ def project_skill(
         return merged, "\n\n".join(part for part in (body, sections[2].strip()) if part)
 
     metadata, body = read(directory, ())
+    alias = metadata.pop("native-name", None)
+    if alias is not None:
+        if (
+            metadata["name"] != directory.name
+            or alias != directory.name.replace("_", "-")
+            or alias == directory.name
+            or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", alias)
+            or metadata.get("spec", "jv") != "jv"
+        ):
+            raise ValueError(
+                "Native name must normalize the authored JV skill directory"
+            )
+        metadata["name"] = alias
+    elif metadata["name"] != directory.name:
+        raise ValueError("Skill name must match its directory")
     disabled = metadata.get("disabled-tools", [])
     if disabled:
         metadata["allowed-tools"] = [
@@ -174,8 +189,6 @@ def channel_skill_directories(
         directory = path.resolve(strict=True)
         metadata, _ = project_skill(directory, action_bases=action_bases)
         name = metadata.get("name")
-        if not isinstance(name, str) or name != directory.name:
-            raise ValueError("Skill name must match its directory")
         if name in names:
             raise ValueError("Duplicate configured skill names")
         names.add(name)
@@ -188,9 +201,12 @@ def channel_skill_directories(
     return selected
 
 
-def projected_workspace(directory: Path, document: str) -> Any:
+def projected_workspace(
+    directory: Path, document: str, *, name: str | None = None
+) -> Any:
     """Read-only public workspace facade replacing only the selected SKILL.md."""
     from pydantic_ai.workspaces import (
+        FileEntry,
         LocalWorkspaceBackend,
         ReadOnlyWorkspace,
         Workspace,
@@ -198,6 +214,44 @@ def projected_workspace(directory: Path, document: str) -> Any:
 
     directory = directory.resolve(strict=True)
     selected = directory / "SKILL.md"
+    alias = directory.parent / (name or directory.name)
+    if alias != directory:
+        # Name-only projection. The original application directory is never
+        # changed, and the alias cannot expose scripts or neighboring assets.
+        class AliasedSkillWorkspace(ReadOnlyWorkspace):
+            async def list_dir(self, path: str) -> tuple[Any, ...]:
+                resolved = Path(await self.resolve(path))
+                if resolved == directory.parent:
+                    return (
+                        FileEntry(
+                            name=alias.name, path=str(alias), is_dir=True, size=None
+                        ),
+                    )
+                if resolved == alias:
+                    return (await self.stat(str(alias / "SKILL.md")),)
+                raise FileNotFoundError(path)
+
+            async def stat(self, path: str) -> Any:
+                resolved = Path(await self.resolve(path))
+                if resolved in (directory.parent, alias):
+                    return FileEntry(
+                        name=resolved.name, path=str(resolved), is_dir=True, size=None
+                    )
+                if resolved == alias / "SKILL.md":
+                    return FileEntry(
+                        name="SKILL.md",
+                        path=str(resolved),
+                        is_dir=False,
+                        size=len(document.encode("utf-8")),
+                    )
+                raise FileNotFoundError(path)
+
+            async def read_bytes(self, path: str) -> bytes:
+                if Path(await self.resolve(path)) == alias / "SKILL.md":
+                    return document.encode("utf-8")
+                raise FileNotFoundError(path)
+
+        return AliasedSkillWorkspace(Workspace(LocalWorkspaceBackend(directory.parent)))
 
     class SkillWorkspace(ReadOnlyWorkspace):
         async def read_bytes(self, path: str) -> bytes:
