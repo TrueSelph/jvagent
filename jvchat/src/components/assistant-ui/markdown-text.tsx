@@ -11,7 +11,7 @@ import {
 import remarkGfm from "remark-gfm";
 import remarkBreaks from "remark-breaks";
 import { useAuiState } from "@assistant-ui/react";
-import { type FC, memo, useState } from "react";
+import { type ComponentPropsWithoutRef, type FC, memo, useState } from "react";
 import { CheckIcon, CopyIcon } from "lucide-react";
 
 import { TooltipIconButton } from "@/components/assistant-ui/tooltip-icon-button";
@@ -34,9 +34,10 @@ const MarkdownTextImpl = () => {
   const catalogItem = useAuiState((s) =>
     Boolean((s.message.metadata as { catalog_item?: boolean } | undefined)?.catalog_item)
   );
+  const streaming = useAuiState((s) => s.message.status?.type === "running");
   return (
     <MarkdownTextPrimitive
-      smooth
+      smooth={streaming}
       remarkPlugins={[remarkGfm, remarkBreaks]}
       preprocess={(text) => webFormat(text, catalogItem)}
       className="aui-md"
@@ -90,6 +91,31 @@ const useCopyToClipboard = ({
 
   return { isCopied, copyToClipboard };
 };
+
+function MarkdownLink({
+  href,
+  className,
+  children,
+  title,
+}: ComponentPropsWithoutRef<"a">) {
+  const streaming = useAuiState((s) => s.message.status?.type === "running");
+  // A streamed URL can parse as a link before its final characters arrive.
+  if (streaming || !href) {
+    return <span className={className}>{children}</span>;
+  }
+  return (
+    <a
+      href={href}
+      title={title}
+      className={cn(
+        "aui-md-a text-primary hover:text-primary/80 underline underline-offset-2",
+        className
+      )}
+    >
+      {children}
+    </a>
+  );
+}
 
 const defaultComponents = memoizeMarkdownComponents({
   h1: ({ className, ...props }) => (
@@ -155,15 +181,7 @@ const defaultComponents = memoizeMarkdownComponents({
       {...props}
     />
   ),
-  a: ({ className, ...props }) => (
-    <a
-      className={cn(
-        "aui-md-a text-primary hover:text-primary/80 underline underline-offset-2",
-        className,
-      )}
-      {...props}
-    />
-  ),
+  a: MarkdownLink,
   blockquote: ({ className, ...props }) => (
     <blockquote
       className={cn(

@@ -148,3 +148,9 @@ The native capture adapter binds the selected skill, graph caller and configured
 The SDK mutation writes the graph receipt, then verifies the exact caller-scoped file bytes when the storage threshold is met. Interrupted captures qualify for operator readback only while the recorded profile and, when applicable, its file agree. A changed file vetoes recovery in the test for each stock skill. See `jvagent/action/leadgen/native_capture.py:214` and `jvagent/action/leadgen/native_storage.py:180`.
 
 The full reference candidate still requires review of its general filesystem MCP surface, independent Vision migration and retiring model services. The focused migration can retain a bundled destination already configured with `show_tools: false`. The planner reports a blocker if a general model-facing MCP surface remains unqualified. See `jvagent/cli/harness_migrate.py:179`.
+
+## Streamed artifact download links
+
+The frozen jvchat build briefly rendered incomplete capability URLs as clickable Markdown links. The three initial native browser downloads returned 404 during that interval. Fetching the full URLs recorded by the SDK returned the expected bytes. The baseline wheel exposed a local file write and did not issue a download URL. The renderer now displays links as text during streaming and renders the completed message without queued character animation. See `jvchat/src/components/assistant-ui/markdown-text.tsx:37` and `jvchat/src/components/assistant-ui/markdown-text.tsx:95`.
+
+Three GPT-4.1 browser turns on the corrected UI produced one file write and one share effect each. During each turn the DOM observer saw only the complete link. Every anonymous download returned the exact eight bytes of `CEDAR-47`. Browser Copy matched the persisted reply in all three turns. These checks used disposable PostgreSQL graphs and a loopback download service, outside the frozen comparison. See `jvchat/src/components/assistant-ui/markdown-text.test.tsx:32`.
