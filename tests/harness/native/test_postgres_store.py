@@ -9,6 +9,7 @@ import uuid
 from collections.abc import AsyncIterator
 from contextvars import Context
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
@@ -777,6 +778,94 @@ async def _operator_recovery_action(conversation: Conversation) -> str:
     await memory.connect(user)
     await user.connect(conversation)
     return action.id
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("deferred", [False, True])
+async def test_native_tick_fences_maintenance_before_dispatch(
+    postgres_scope: PostgresScope, monkeypatch: pytest.MonkeyPatch, deferred: bool
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from jvspatial import flush_deferred_entities
+
+    from jvagent.action.task_monitor import task_monitor
+    from jvagent.core import app
+    from jvagent.memory.native_fence import current_native_fence, native_turn_fence
+    from jvagent.memory.task_proactive import ProactiveTaskSpec
+    from jvagent.memory.task_store import TaskStore
+
+    monkeypatch.setenv("JVSPATIAL_ENABLE_DEFERRED_SAVES", str(deferred).lower())
+    monkeypatch.setenv("JVAGENT_NATIVE_PG_FENCING", "true")
+    now = datetime.now(timezone.utc)
+    conversation = await Conversation.create(user_id="caller", session_id="maintenance")
+    store = TaskStore(conversation)
+    due = await store.enqueue_proactive(ProactiveTaskSpec(directive="Due reminder"))
+    expired = await store.enqueue_proactive(
+        ProactiveTaskSpec(
+            directive="Expired reminder",
+            not_after=(now - timedelta(days=1)).isoformat(),
+        )
+    )
+    old = await store.enqueue_proactive(ProactiveTaskSpec(directive="Old reminder"))
+    await old.cancel()
+    for task in conversation.tasks:
+        if task["id"] == old.id:
+            task["updated_at"] = (now - timedelta(days=31)).isoformat()
+    await conversation.save()
+    await flush_deferred_entities(conversation, strict=True)
+    await _operator_recovery_action(conversation)
+    agent = await conversation.get_agent()
+    assert agent is not None
+
+    monkeypatch.setattr(app.App, "get", AsyncMock(return_value=SimpleNamespace()))
+    monkeypatch.setattr(app, "app_now_aware_utc", AsyncMock(return_value=now))
+    monkeypatch.setattr(task_monitor, "_TICK_ACTIONS_INITIALIZED", True)
+    dispatch_generations = []
+
+    async def dispatch(
+        self: task_monitor.TaskMonitor,
+        owner: Any,
+        candidate: Conversation,
+        handle: Any,
+        *,
+        store: TaskStore,
+        native: bool,
+    ) -> bool:
+        fence = current_native_fence()
+        assert native and fence is not None
+        assert owner.id == agent.id and fence.conversation_id == candidate.id
+        assert handle.id == due.id
+        assert store.get(expired.id).status == "cancelled"
+        assert store.get(old.id) is None
+        dispatch_generations.append(fence.generation)
+        return True
+
+    monkeypatch.setattr(task_monitor.TaskMonitor, "_dispatch_one", dispatch)
+    monitor = task_monitor.TaskMonitor(agent_id=agent.id)
+    before = await postgres_scope.database.get("node", conversation.id)
+    assert (await monitor.tick(dry_run=True))["dispatched"] == 1
+    assert await postgres_scope.database.get("node", conversation.id) == before
+    assert (
+        await postgres_scope.database.get("native_turn_fences", conversation.id) is None
+    )
+
+    async with native_turn_fence(conversation.id) as held:
+        assert held is not None
+        blocked = await asyncio.create_task(monitor.tick(), context=Context())
+        assert blocked["dispatched"] == 0
+        assert await postgres_scope.database.get("node", conversation.id) == before
+        assert not dispatch_generations
+
+    assert (await monitor.tick())["dispatched"] == 1
+    claim = await postgres_scope.database.get("native_turn_fences", conversation.id)
+    assert claim["owner"] is None
+    assert dispatch_generations == [claim["generation"]] == [held.generation + 1]
+    after = await postgres_scope.database.get("node", conversation.id)
+    assert {task["id"]: task["status"] for task in after["context"]["tasks"]} == {
+        due.id: "pending",
+        expired.id: "cancelled",
+    }
 
 
 @pytest.mark.asyncio

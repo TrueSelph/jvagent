@@ -388,10 +388,11 @@ walker's close and usage writes. See `jvagent/memory/native_fence.py:67`,
 `jvagent/action/interact/interact_walker.py:679` and
 `jvagent/harness/step_store.py:32`.
 
-The native TaskMonitor dispatch acquires the same claim before starting an
-eligible task and holds it through SDK execution and task settlement. See
-`jvagent/action/task_monitor/task_monitor.py:528`. An interrupted task that
-requires reconciliation follows the existing terminal policy.
+The scheduled native TaskMonitor acquires the same claim before reloading
+the queue and applying expiration, retention and interview maintenance. It
+holds the claim through SDK execution and task settlement. A dry run counts
+eligible work from the read snapshot. See
+`jvagent/action/task_monitor/task_monitor.py:352`, `:416` and `:531`.
 
 The administrator POSTs for usage reserves, effect approval, history import
 and history rollback also acquire the claim. Each POST rechecks the conversation
@@ -407,8 +408,8 @@ existing reconciliation flow. Foreign or unverifiable owners require operator
 investigation. See `jvagent/memory/native_fence.py:105`,
 `jvagent/core/execution_owner.py:50` and `jvagent/harness/recovery.py:72`.
 Enable the option only on a workload whose foreground Actions finish their
-graph writes before returning. Background Actions, task maintenance, general
-graph mutations and external delivery require separate qualification. The
+graph writes before returning. Other background Actions, general graph
+mutations and external delivery require separate qualification. The
 single-worker admission rule still applies. See
 `jvagent/core/execution_owner.py:142` and
 [the qualification results](../reviews/2026-12-10-pr260-harness-integration.md#postgresql-foreground-graph-fencing).

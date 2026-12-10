@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
-from contextlib import asynccontextmanager
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Optional
 
@@ -271,15 +271,14 @@ class TaskMonitor(Action):
             return {"error": "App not found"}
         now_dt = await app_now_aware_utc(app)
 
-        # Bound INTERACTION / DBLog growth using App.log_retention_days
-        # (0 = disabled). Failures must not block proactive dispatch.
-        try:
-            await purge_logs_past_retention(
-                retention_days=int(getattr(app, "log_retention_days", 60) or 0),
-                now=now_dt,
-            )
-        except Exception as e:
-            logger.warning("TaskMonitor: log retention purge failed: %s", e)
+        if not dry_run:
+            try:
+                await purge_logs_past_retention(
+                    retention_days=int(getattr(app, "log_retention_days", 60) or 0),
+                    now=now_dt,
+                )
+            except Exception as e:
+                logger.warning("TaskMonitor: log retention purge failed: %s", e)
 
         query: Dict[str, Any] = {
             "tasks": {
@@ -299,13 +298,23 @@ class TaskMonitor(Action):
             agent = await get_cached_agent(self.agent_id)
             if not agent:
                 return {"error": "Agent not found"}
-            from jvagent.core.execution_owner import uses_native_harness
+            from jvagent.core.execution_owner import (
+                require_native_local_ownership,
+                uses_native_harness,
+            )
             from jvagent.core.task_dispatch import (
                 require_native_task_callbacks_disabled,
             )
+            from jvagent.memory.distributed_conversation_lock import (
+                conversation_mutation_lock,
+            )
+            from jvagent.memory.native_fence import native_turn_fence
+            from jvagent.memory.user import User
 
             native = await uses_native_harness(agent)
             if native:
+                if not dry_run:
+                    require_native_local_ownership()
                 await require_native_task_callbacks_disabled(agent)
             memory = await agent.get_memory()
             if not memory:
@@ -325,18 +334,29 @@ class TaskMonitor(Action):
                 except Exception as exc:
                     logger.debug("TaskMonitor: product extraction reap failed: %s", exc)
 
-            from jvagent.memory.user import User
+            async def belongs_to_agent(conversation: Conversation) -> bool:
+                user = await conversation.node(direction="in", node=User)  # type: ignore[attr-defined]
+                return bool(
+                    user
+                    and (
+                        user.memory_id == memory.id
+                        or await memory.is_connected_to(user)
+                    )
+                )
 
-            due_convs = await Conversation.find(query)
-            scoped_convs = []
-            seen_conv_ids = set()
-            for conv in due_convs:
-                user = await conv.node(direction="in", node=User)  # type: ignore[attr-defined]
-                if user and (
-                    user.memory_id == memory.id or await memory.is_connected_to(user)
-                ):
-                    scoped_convs.append(conv)
-                    seen_conv_ids.add(conv.id)
+            scoped_convs = [
+                conv
+                for conv in await Conversation.find(query)
+                if await belongs_to_agent(conv)
+            ]
+            if dry_run:
+                would_dispatch = 0
+                for conv in scoped_convs:
+                    handle = pick_next_proactive_task(TaskStore(conv), now=now_dt)
+                    if handle is not None:
+                        logger.info("TaskMonitor dry-run: would dispatch %s", handle.id)
+                        would_dispatch += 1
+                return {"dispatched": would_dispatch, "timestamp": now_dt.isoformat()}
 
             # ADR-0034: resolve the interview action once so the staleness reaper
             # can look up per-skill TTL policy, then also scope in conversations
@@ -364,7 +384,7 @@ class TaskMonitor(Action):
                     return None
 
             if interview_action is not None:
-
+                seen_conv_ids = {conv.id for conv in scoped_convs}
                 iv_query: Dict[str, Any] = {
                     "tasks": {
                         "$elemMatch": {
@@ -380,11 +400,7 @@ class TaskMonitor(Action):
                     for conv in await Conversation.find(iv_query):
                         if conv.id in seen_conv_ids:
                             continue
-                        user = await conv.node(direction="in", node=User)  # type: ignore[attr-defined]
-                        if user and (
-                            user.memory_id == memory.id
-                            or await memory.is_connected_to(user)
-                        ):
+                        if await belongs_to_agent(conv):
                             scoped_convs.append(conv)
                             seen_conv_ids.add(conv.id)
                 except Exception as exc:
@@ -397,19 +413,23 @@ class TaskMonitor(Action):
                 nonlocal dispatched_count
                 async with semaphore:
                     try:
-                        from jvagent.memory.distributed_conversation_lock import (
-                            conversation_mutation_lock,
-                        )
-                    except ImportError:
-
-                        @asynccontextmanager
-                        async def conversation_mutation_lock(id):  # type: ignore
-                            yield
-
-                    try:
-                        async with conversation_mutation_lock(conv_id):
-                            conversation = await Conversation.get(conv_id)
-                            if not conversation:
+                        # Acquire ownership before reloading the queue or changing it.
+                        async with (
+                            conversation_mutation_lock(conv_id),
+                            (
+                                native_turn_fence(conv_id) if native else nullcontext()
+                            ) as fence,
+                        ):
+                            if fence is None:
+                                conversation = await Conversation.get(conv_id)
+                            else:
+                                conversation = await Conversation.find_one(
+                                    {"id": conv_id}
+                                )
+                            if not conversation or (
+                                fence is not None
+                                and not await belongs_to_agent(conversation)
+                            ):
                                 return
 
                             store = TaskStore(conversation)
@@ -424,7 +444,7 @@ class TaskMonitor(Action):
                             # (nudge / abandon / expire). No-op for conversations
                             # without idle interview tasks. Runs under the same
                             # per-conversation lock (the in-flight-turn rail).
-                            if interview_action is not None and not dry_run:
+                            if interview_action is not None:
                                 try:
                                     from jvagent.action.interview.reaper import (
                                         reap_interview_tasks,
@@ -461,21 +481,6 @@ class TaskMonitor(Action):
 
                             handle = pick_next_proactive_task(store, now=now_dt)
                             if handle is None:
-                                return
-
-                            if dry_run:
-                                # Dry-run must have NO side effects. Calling
-                                # handle.complete() here transitioned the picked
-                                # task pending -> completed, which Task.transition
-                                # rejects ("Cannot transition task from 'pending'")
-                                # — the error was swallowed as "dispatch failed"
-                                # and nothing was ever counted. Just report.
-                                # AUDIT-memory (M13).
-                                logger.info(
-                                    "TaskMonitor dry-run: would dispatch %s",
-                                    handle.id,
-                                )
-                                dispatched_count += 1
                                 return
 
                             ok = await self.dispatch_one(
