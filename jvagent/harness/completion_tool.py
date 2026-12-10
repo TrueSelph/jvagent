@@ -14,6 +14,7 @@ class NativeCompletionTool(Tool):
     """A reviewed read tool whose execute callable accepts host completion."""
 
     completion_model: str = ""
+    completion_settings: dict[str, Any] | None = None
 
 
 def require_completion_receipts(tool: Tool, *services: Any) -> None:
@@ -40,6 +41,7 @@ def completion_arguments(
     )
     from pydantic_ai import Agent
 
+    from jvagent.harness.model_settings import service_model_settings
     from jvagent.harness.native_model import qualified_model
 
     graph = get_default_context()
@@ -54,7 +56,7 @@ def completion_arguments(
                 else ctx.model
             ),
             name=tool.name,
-            model_settings=settings,
+            model_settings=service_model_settings(settings, tool.completion_settings),
             capabilities=capabilities,
         )
         # The integration may temporarily select a different service database.

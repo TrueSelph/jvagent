@@ -49,6 +49,7 @@ class PageIndexReadAction(PageIndexAction):
                 effect_class="read",
                 execute=self._native_tree_search,
                 completion_model=self.native_search_model,
+                completion_settings=self.native_model_settings,
             )
         ]
 

@@ -77,6 +77,14 @@ class CodeExecutionAction(Action):
     sandbox_root: str = attribute(
         default="", description="Override filesystem root (else env/default)."
     )
+    native_max_output_chars: int | None = attribute(
+        default=None,
+        description="Optional SDK shell character ceiling within the legacy byte allowance.",
+    )
+    native_cpu_limit_seconds: int | None = attribute(
+        default=None,
+        description="Explicit native container per-process CPU limit in seconds.",
+    )
     native_image: str = attribute(
         default="", description="Reviewed image@sha256 digest for native SDK scripts."
     )
@@ -92,6 +100,8 @@ class CodeExecutionAction(Action):
                 name: getattr(self, name)
                 for name in (
                     "native_image",
+                    "native_cpu_limit_seconds",
+                    "native_max_output_chars",
                     "timeout",
                     "max_output_bytes",
                     "network",

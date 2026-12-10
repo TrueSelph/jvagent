@@ -27,6 +27,7 @@ async def test_admin_search_shares_limits_and_journals_all_ranks(
     calls = []
 
     def respond(messages: Any, info: Any) -> ModelResponse:
+        assert info.model_settings["max_tokens"] == 123
         calls.append(messages)
         assert not info.function_tools
         return ModelResponse(
@@ -51,6 +52,7 @@ async def test_admin_search_shares_limits_and_journals_all_ranks(
             query="search",
             search=search,
             configured_model="openai:gpt-4.1-mini",
+            configured_settings={"max_tokens": 123},
         )
 
     if max_requests == 1:

@@ -14,7 +14,10 @@ from typing import Any
 
 import yaml
 
-from jvagent.cli.harness_migration_skills import migrate_skill_selection
+from jvagent.cli.harness_migration_skills import (
+    migrate_skill_selection,
+    model_service_references,
+)
 from jvagent.cli.harness_migration_vision import IMAGE_TYPES, migrate_vision
 
 _SCHEMA = "jvagent.native-config-migration.v1"
@@ -35,6 +38,7 @@ _REVIEWED_CONSUMERS = {
     "jvagent/task_monitor",
     "jvagent/interview",
     "jvagent/access_control",
+    "jvagent/access_control_action",
     "jvagent/web_fetch",
     "jvagent/web_search",
     "jvagent/serper_web_search",
@@ -302,11 +306,29 @@ def _number(value: Any, field: str, *, integer: bool = False) -> float | int:
     return value
 
 
+def _references_retired_service(value: Any, names: set[str]) -> bool:
+    pending = [value]
+    visited: set[int] = set()
+    while pending:
+        item = pending.pop()
+        if isinstance(item, str) and item in names:
+            return True
+        if isinstance(item, (dict, list)) and id(item) not in visited:
+            visited.add(id(item))
+            if isinstance(item, dict):
+                pending.extend(item.keys())
+                pending.extend(item.values())
+            else:
+                pending.extend(item)
+    return False
+
+
 def _plan_model_service(
     actions: list[dict[str, Any]],
     context: dict[str, Any],
     model_action: Any,
     retire_vision: bool,
+    retire_unused_services: Sequence[str],
     report: dict[str, Any],
 ) -> tuple[str, bool, float | int | None]:
     blockers = report["blockers"]
@@ -318,6 +340,17 @@ def _plan_model_service(
     )
     retired_service = False
     service_timeout: float | int | None = None
+    requested = set(retire_unused_services)
+    alternates = [s for s in services if s["action"] != selected_service]
+    alternate_names = {s["action"] for s in alternates}
+    if (
+        requested - {"jvagent/openai_lm", "jvagent/ollama_lm"}
+        or requested - alternate_names
+        or len(requested) != len(retire_unused_services)
+    ):
+        blockers.append(
+            "Requested model service retirement must identify a unique non-primary declaration"
+        )
     if services:
         declared_services = sorted(service["action"] for service in services)
         unreviewed_actions = sorted(
@@ -336,12 +369,18 @@ def _plan_model_service(
             ],
             "unreviewed_actions": unreviewed_actions,
         }
-        if declared_services != [selected_service] or unreviewed_actions:
+        if (
+            declared_services.count(selected_service) != 1
+            or any(set(a) - {"action", "context"} for a in alternates)
+            or len(alternate_names) != len(alternates)
+            or alternate_names != requested
+            or unreviewed_actions
+        ):
             blockers.append(
                 "Model service has unqualified callers or provider declarations; review before removal"
             )
         else:
-            service = services[0]
+            service = next(s for s in services if s["action"] == selected_service)
             config = service.get("context", {})
             if (
                 not isinstance(config, dict)
@@ -351,6 +390,7 @@ def _plan_model_service(
                     "enabled",
                     "api_key",
                     "api_base",
+                    "drop_params",
                     "max_retries",
                     "model",
                     "temperature",
@@ -362,7 +402,15 @@ def _plan_model_service(
                     "Model service settings require explicit native migration"
                 )
             elif (
-                config.get("enabled", True) is not True
+                (
+                    "drop_params" in config
+                    and (
+                        selected_service != "jvagent/litellm_lm"
+                        or type(config["drop_params"]) is not bool
+                        or context.get("model") != "openai/gpt-4.1"
+                    )
+                )
+                or config.get("enabled", True) is not True
                 or config.get("api_key", "") not in ("", None, "${OPENAI_API_KEY}")
                 or config.get("api_base", "")
                 not in ("", None, "https://api.openai.com/v1")
@@ -396,6 +444,14 @@ def _plan_model_service(
             ):
                 blockers.append("Model service timeout must be finite and positive")
             else:
+                for alternate in alternates:
+                    actions.remove(alternate)
+                    report.setdefault("retired_actions", []).append(alternate["action"])
+                    report["preserved_action_count"] -= 1
+                if "drop_params" in config:
+                    report["mappings"][
+                        "model_service.drop_params"
+                    ] = "Retired LiteLLM filtering for the explicit GPT-4.1 settings supported by the native provider"
                 retired_service = True
                 service_timeout = config.get("timeout")
                 if service_timeout is not None:
@@ -514,6 +570,47 @@ def _migrate_pageindex_profile(
             "PageIndex has settings outside the reviewed native tree profile"
         )
         return
+    model_settings: dict[str, Any] = {}
+    providers = [a for a in actions if a["action"] == "jvagent/openai_lm"]
+    if providers:
+        provider = providers[0].get("context", {})
+        if (
+            len(providers) != 1
+            or not isinstance(provider, dict)
+            or set(provider)
+            - {
+                "enabled",
+                "api_endpoint",
+                "model",
+                "temperature",
+                "max_tokens",
+                "timeout",
+                "description",
+            }
+            or provider.get("enabled", True) is not True
+            or provider.get("api_endpoint", "https://api.openai.com/v1")
+            != "https://api.openai.com/v1"
+        ):
+            report["blockers"].append(
+                "PageIndex provider credentials, endpoint or settings require explicit review"
+            )
+            return
+        from jvagent.harness.model_settings import service_model_settings
+
+        try:
+            model_settings = service_model_settings(
+                {},
+                {
+                    k: provider[k]
+                    for k in ("temperature", "max_tokens", "timeout")
+                    if k in provider
+                },
+            )
+        except ValueError:
+            report["blockers"].append(
+                "PageIndex provider settings require explicit review"
+            )
+            return
     actions[actions.index(profile)] = {
         "action": "jvagent/pageindex_read",
         "context": {
@@ -525,6 +622,7 @@ def _migrate_pageindex_profile(
             "native_search_model": model,
             "native_callback_model": model,
             "native_ingestion_model": model,
+            **({"native_model_settings": model_settings} if model_settings else {}),
         },
     }
     report["mappings"]["jvagent/pageindex_action"] = "jvagent/pageindex_read"
@@ -534,6 +632,86 @@ def _migrate_pageindex_profile(
     )
 
 
+def _migrate_script_policy(
+    actions: list[dict[str, Any]], script_image: str | None, report: dict[str, Any]
+) -> None:
+    blockers = report["blockers"]
+    if (
+        script_image is not None
+        and sum(a["action"] == "jvagent/code_execution" for a in actions) != 1
+    ):
+        blockers.append(
+            "A reviewed script image requires one code execution declaration"
+        )
+    for action in actions:
+        if action["action"] != "jvagent/code_execution":
+            continue
+        configured = action.get("context", {})
+        if (
+            not isinstance(configured, dict)
+            or type(configured.get("enabled", False)) is not bool
+        ):
+            blockers.append("Code execution Action declaration requires review")
+        elif script_image is not None and not configured.get("enabled", False):
+            blockers.append(
+                "A reviewed script image requires an enabled code execution declaration"
+            )
+        elif configured.get("enabled", False):
+            from jvagent.harness.script_sandbox import NativeScriptSandbox
+
+            try:
+                if script_image is not None:
+                    if configured.get("native_image") not in (None, "", script_image):
+                        raise ValueError(
+                            "Existing script image differs from the reviewed image"
+                        )
+                    # The opt-in selects the fixed SDK container policy. Only the
+                    # previously rehearsed legacy settings have a reviewed conversion.
+                    if type(
+                        configured.get("memory_mb", 2048)
+                    ) is not int or configured.get("memory_mb", 2048) not in (0, 2048):
+                        raise ValueError("Unreviewed script memory limit")
+                    if type(
+                        configured.get("cpu_seconds", 30)
+                    ) is not int or configured.get("cpu_seconds", 30) not in (30, 60):
+                        raise ValueError("Unreviewed script CPU limit")
+                    if configured.get(
+                        "native_cpu_limit_seconds", configured.get("cpu_seconds", 30)
+                    ) != configured.get("cpu_seconds", 30):
+                        raise ValueError(
+                            "Existing script CPU policy differs from the reviewed limit"
+                        )
+                    byte_limit = configured.get("max_output_bytes", 64_000)
+                    if type(byte_limit) is not int or not 1024 <= byte_limit <= 64_000:
+                        raise ValueError("Unreviewed script output limit")
+                    char_limit = byte_limit // 4
+                    if (
+                        configured.get("native_max_output_chars", char_limit)
+                        != char_limit
+                    ):
+                        raise ValueError(
+                            "Existing script output limit differs from the reviewed limit"
+                        )
+                    configured.update(
+                        native_max_output_chars=char_limit,
+                        native_image=script_image,
+                        memory_mb=2048,
+                        native_cpu_limit_seconds=configured.get("cpu_seconds", 30),
+                    )
+                    report["mappings"][
+                        "code_execution.resource_policy"
+                    ] = "SDK container: no network, 512 MiB, one CPU, 128 processes; retain CPU seconds and command timeout, limit returned UTF-8 characters to one quarter of the legacy byte limit"
+                NativeScriptSandbox.from_action_context(configured)
+            except (ValueError, TypeError):
+                blockers.append(
+                    "Enabled code execution requires a reviewed native image and resource policy; legacy subprocess execution cannot migrate"
+                )
+            else:
+                report["required_review"].append(
+                    "Native script workspace durability, artifact delivery and retained-state migration remain required"
+                )
+
+
 def plan_harness_migration(
     app_root: Path,
     agent_name: str,
@@ -541,6 +719,8 @@ def plan_harness_migration(
     skill: str | Sequence[str] | None = None,
     pageindex_model: str | None = None,
     operator_managed_skills: bool = False,
+    script_image: str | None = None,
+    retire_unused_services: Sequence[str] = (),
 ) -> tuple[dict[str, Any], dict[str, Any] | None]:
     """Return a redacted plan and candidate without graph or env resolution.
 
@@ -601,28 +781,7 @@ def plan_harness_migration(
     if owner["action"] == "jvagent/native_harness":
         report["status"] = "already_native"
         return report, None
-    for action in actions:
-        if action["action"] != "jvagent/code_execution":
-            continue
-        configured = action.get("context", {})
-        if (
-            not isinstance(configured, dict)
-            or type(configured.get("enabled", False)) is not bool
-        ):
-            blockers.append("Code execution Action declaration requires review")
-        elif configured.get("enabled", False):
-            from jvagent.harness.script_sandbox import NativeScriptSandbox
-
-            try:
-                NativeScriptSandbox.from_action_context(configured)
-            except (ValueError, TypeError):
-                blockers.append(
-                    "Enabled code execution requires a reviewed native image and resource policy; legacy subprocess execution cannot migrate"
-                )
-            else:
-                report["required_review"].append(
-                    "Native script workspace durability, artifact delivery and retained-state migration remain required"
-                )
+    _migrate_script_policy(actions, script_image, report)
     if set(owner) - {"action", "context"}:
         blockers.append("Execution Action has unqualified declaration fields")
     context = owner.get("context", {})
@@ -692,6 +851,14 @@ def plan_harness_migration(
         for key in ("activation_budget", "max_duration_seconds"):
             if key in context:
                 blockers.append(f"Mixed driver limit requires explicit review: {key}")
+    retiring = {
+        a["action"]
+        for a in actions
+        if a["action"]
+        in {"jvagent/openai_lm", "jvagent/ollama_lm", "jvagent/litellm_lm"}
+    }
+    if retiring:
+        report["retiring_model_services"] = sorted(retiring)
     skill_settings = migrate_skill_selection(
         root, source.parent, context, skill, report, actions=actions
     )
@@ -712,7 +879,7 @@ def plan_harness_migration(
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", bare):
             blockers.append("Model declaration requires an explicit provider migration")
     selected_service, retired_service, service_timeout = _plan_model_service(
-        actions, context, model_action, retire_vision, report
+        actions, context, model_action, retire_vision, retire_unused_services, report
     )
     target: dict[str, Any] = {
         k: copy.deepcopy(context[k]) for k in _DIRECT if k in context
@@ -925,6 +1092,11 @@ def plan_harness_migration(
         candidate["actions"].append(
             {"action": "jvagent/agent_utils", "context": {"enabled": True}}
         )
+    if retiring and _references_retired_service(
+        candidate, model_service_references(sorted(retiring))
+    ):
+        blockers.append("Retained configuration references a retired model service")
+        return report, None
     report["status"] = "candidate"
     return report, candidate
 
@@ -947,6 +1119,16 @@ def handle_harness_migrate(args: list[str], app_root: str) -> int:
         action="store_true",
         help="Retire legacy SkillHub in favor of operator-reviewed assets and the explicit native catalog",
     )
+    parser.add_argument(
+        "--script-image",
+        help="Adopt the reviewed native script resource policy with this immutable image",
+    )
+    parser.add_argument(
+        "--retire-unused-model-service",
+        action="append",
+        default=[],
+        help="Retire this unused alternate provider declaration after caller review; repeat for each declaration",
+    )
     parser.add_argument("--output", help="New candidate YAML file; never overwrites")
     parser.add_argument(
         "--state-snapshot",
@@ -960,6 +1142,8 @@ def handle_harness_migrate(args: list[str], app_root: str) -> int:
             skill=options.skill,
             pageindex_model=options.pageindex_model,
             operator_managed_skills=options.operator_managed_skills,
+            script_image=options.script_image,
+            retire_unused_services=options.retire_unused_model_service,
         )
         if options.state_snapshot:
             from jvagent.cli.harness_migration_state import inspect_state_snapshot

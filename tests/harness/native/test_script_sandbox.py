@@ -119,7 +119,9 @@ async def clean_test_file_roots(monkeypatch: Any) -> Any:
         shutil.rmtree(root)
 
 
-async def bound_profile(image: str, root: Path | None = None) -> tuple[Any, Any]:
+async def bound_profile(
+    image: str, root: Path | None = None, *, cpu_limit_seconds: int | None = None
+) -> tuple[Any, Any]:
     from jvspatial.storage.interfaces.local import LocalFileInterface
 
     from tests.harness.native.test_planning import stores
@@ -130,7 +132,7 @@ async def bound_profile(image: str, root: Path | None = None) -> tuple[Any, Any]
             pytest.skip("set JVAGENT_TEST_SCRIPT_ROOT to a bounded host file store")
         root = Path(configured)
     conversation, plan, spend = await stores()
-    profile = NativeScriptSandbox(image=image)
+    profile = NativeScriptSandbox(image=image, cpu_limit_seconds=cpu_limit_seconds)
     assets = profile.assets([Path("jvagent/skills/triage").resolve()])
     await profile.bind_policy(
         conversation,
@@ -371,7 +373,7 @@ async def test_official_docker_script_execution_history_and_failed_effect() -> N
     image = os.environ.get("JVAGENT_TEST_SCRIPT_IMAGE")
     if not image:
         pytest.skip("set JVAGENT_TEST_SCRIPT_IMAGE to a reviewed local image digest")
-    profile, conversation = await bound_profile(image)
+    profile, conversation = await bound_profile(image, cpu_limit_seconds=60)
     directory = Path("jvagent/skills/triage").resolve()
     calls = 0
     outputs: list[str] = []
@@ -385,7 +387,7 @@ async def test_official_docker_script_execution_history_and_failed_effect() -> N
                     ToolCallPart(
                         SCRIPT_TOOL,
                         {
-                            "command": 'printf \'SCRIPT-83\' > proof.txt; python staged_skills/triage/scripts/prioritize.py <<\'EOF\'\n[{"title":"low","severity":1},{"title":"high","severity":5}]\nEOF',
+                            "command": 'ulimit -t; printf \'SCRIPT-83\' > proof.txt; python staged_skills/triage/scripts/prioritize.py <<\'EOF\'\n[{"title":"low","severity":1},{"title":"high","severity":5}]\nEOF',
                         },
                         tool_call_id="first-write",
                     )
@@ -433,6 +435,7 @@ async def test_official_docker_script_execution_history_and_failed_effect() -> N
         )
         assert (
             len(refs) == 1
+            and "60" in outputs[-1].splitlines()
             and '"high"' in outputs[-1]
             and outputs[-1].index('"high"') < outputs[-1].index('"low"')
         )

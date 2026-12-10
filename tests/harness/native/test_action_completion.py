@@ -58,6 +58,8 @@ async def test_action_completion_shares_usage_and_receipts(
         if not info.function_tools:
             assert "Rank only these records" in str(messages)
             assert "parent-only context" not in str(messages)
+            assert info.model_settings["max_tokens"] == 15
+            assert info.model_settings["timeout"] == 10
             seen.append("child")
             part = TextPart("record one")
         elif not seen:
@@ -89,10 +91,12 @@ async def test_action_completion_shares_usage_and_receipts(
                 execute=lookup,
                 effect_class="read",
                 completion_model="openai:gpt-4.1-mini",
+                completion_settings={"max_tokens": 15, "timeout": 80},
             )
         ],
         access_check=allow,
         instructions="Find the requested record.",
+        model_settings={"max_tokens": 4096, "timeout": 10},
         step_store=store,
         spend_store=spend,
         spend_observer=recorder,

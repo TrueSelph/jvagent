@@ -1210,7 +1210,7 @@
         "name": "jvagent/code_execution",
         "archetype": "CodeExecutionAction",
         "tracked_directory_files": 3,
-        "tracked_directory_digest": "sha256:40b1d18148169e9c915fcf560f140162af1cd5bd4accb8b7a26e7da1e2c8354f"
+        "tracked_directory_digest": "sha256:679e68342da936fabfcc9b8914b6d2c72c8ef13cf9f8b9fc24c97ecb30841da7"
       },
       {
         "path": "jvagent/action/email_action/info.yaml",
@@ -1507,7 +1507,7 @@
         "name": "jvagent/pageindex_action",
         "archetype": "PageIndexAction",
         "tracked_directory_files": 3,
-        "tracked_directory_digest": "sha256:9b1b2e5673d7ecb3f7a13136dc04192a81948e22425c8d3e42924df77a051468"
+        "tracked_directory_digest": "sha256:bc2c7c2251bb81f3dde7c27e4f7fdc5b5dafd3acd0b07c7fbca84fe96a1b2cc9"
       },
       {
         "path": "jvagent/action/pageindex/pageindex_google_drive_sync_action/info.yaml",
@@ -1516,7 +1516,7 @@
         "name": "jvagent/pageindex_google_drive_sync_action",
         "archetype": "PageIndexGoogleDriveSyncAction",
         "tracked_directory_files": 7,
-        "tracked_directory_digest": "sha256:b3fee5529d8ef16a9ef5d271cb4fab753cc25a2ab8779e3d86ce69eafa7ce79f"
+        "tracked_directory_digest": "sha256:dcf12eb949d4679475b317ab09d8773a914315bcf546adb3cf4d65f4383e514f"
       },
       {
         "path": "jvagent/action/pageindex_read/info.yaml",
@@ -1525,7 +1525,7 @@
         "name": "jvagent/pageindex_read",
         "archetype": "PageIndexReadAction",
         "tracked_directory_files": 4,
-        "tracked_directory_digest": "sha256:8bfc8bde8e48337236e4282a9613f179c3b12ad28c354fb8ba887c5d42347cf1"
+        "tracked_directory_digest": "sha256:316c28554ffb7281dfa8b0b43fb9db189cb9156d635282985150ab3a3d41aa3e"
       },
       {
         "path": "jvagent/action/postiz_action/info.yaml",
@@ -1761,7 +1761,7 @@
       {
         "path": "examples/jvagent_app/agents/jvagent/orchestrator_agent/agent.yaml",
         "scope": "app-example",
-        "sha256": "sha256:e70e627bc5fd6ddbcbbc38644dc39952692e5dac416b0fe8f2e206814dd57162",
+        "sha256": "sha256:038f43922f401b36908aebeec394e1e120b42f5cbbbaae5261c5e741b204d413",
         "agent": "jvagent/orchestrator_agent",
         "action_names": [
           "jvagent/orchestrator",

@@ -48,6 +48,7 @@ async def run_native_search(
     query: str,
     search: Callable[[CompleteText], Awaitable[list[dict[str, Any]]]],
     configured_model: str = "",
+    configured_settings: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Keep one isolated graph operation and shared budget across tree ranks."""
 
@@ -65,6 +66,7 @@ async def run_native_search(
         channel=CHANNEL,
         operation=operation,
         configured_model=configured_model,
+        configured_settings=configured_settings,
     )
 
 
@@ -79,6 +81,7 @@ async def run_native_operation(
     result_receipt: Callable[[Result], Any] | None = None,
     on_started: Callable[[str], None] | None = None,
     configured_model: str = "",
+    configured_settings: dict[str, Any] | None = None,
 ) -> Result:
     """Persist one service operation with shared native SDK limits."""
     from jvspatial import flush_deferred_entities
@@ -95,7 +98,7 @@ async def run_native_operation(
     )
     from jvagent.harness.accounting import NativeSpendRecorder, recover_native_usage
     from jvagent.harness.contracts import OutputTokenLimitReached
-    from jvagent.harness.model_settings import validate_model_settings
+    from jvagent.harness.model_settings import service_model_settings
     from jvagent.harness.native_model import qualified_model
     from jvagent.harness.run_limits import effective_run_limits
     from jvagent.harness.spend_store import ConversationSpendStore, native_budgets
@@ -104,7 +107,7 @@ async def run_native_operation(
 
     require_native_local_ownership()
     limits = effective_run_limits(action, channel)
-    settings = validate_model_settings(action.model_settings)
+    settings = service_model_settings(action.model_settings, configured_settings)
     budgets = native_budgets(
         limits["max_run_cost_usd"], action.max_conversation_cost_usd
     )

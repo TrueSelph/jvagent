@@ -1350,7 +1350,8 @@ def test_provider_blocker_distinguishes_unreviewed_actions_and_alternate_service
         ({"max_tokens": 8192.0}, False),
         ({"timeout": True}, False),
         ({"timeout": float("inf")}, False),
-        ({"drop_params": True}, False),
+        ({"drop_params": True}, True),
+        ({"drop_params": "true"}, False),
     ],
 )
 def test_selected_provider_maps_only_qualified_defaults_and_timeout(
@@ -1533,5 +1534,90 @@ def test_canonical_skill_with_unreviewed_action_base_remains_blocked(app: Path) 
     assert candidate is None
     assert (
         "Selected skill 1 extends an Action without a reviewed native skill base"
+        in report["blockers"]
+    )
+
+
+def test_full_reference_orchestrator_candidate_preserves_catalog_and_limits() -> None:
+    root = Path(__file__).resolve().parents[2] / "examples/jvagent_app"
+    name = "jvagent/orchestrator_agent"
+    source_path = root / "agents" / name / "agent.yaml"
+    original = source_path.read_bytes()
+    image = "sha256:" + "a" * 64
+    report, candidate = plan_harness_migration(
+        root,
+        name,
+        script_image=image,
+        pageindex_model="openai:gpt-4.1-mini",
+        operator_managed_skills=True,
+        retire_unused_services=["jvagent/openai_lm", "jvagent/ollama_lm"],
+    )
+    assert not report["blockers"] and candidate is not None
+    assert source_path.read_bytes() == original
+    actions = {a["action"]: a["context"] for a in candidate["actions"]}
+    assert not set(actions) & {
+        "jvagent/orchestrator",
+        "jvagent/openai_lm",
+        "jvagent/ollama_lm",
+        "jvagent/litellm_lm",
+    }
+    assert (
+        report["selected_skill_count"]
+        == len(actions["jvagent/native_harness"]["skill_directories"])
+        == 10
+    )
+    assert actions["jvagent/native_harness"]["model_settings"]["max_tokens"] == 8192
+    assert actions["jvagent/pageindex_read"]["native_model_settings"] == {
+        "timeout": 60,
+        "max_tokens": 4096,
+        "temperature": 0.2,
+    }
+    script = actions["jvagent/code_execution"]
+    assert script["native_max_output_chars"] * 4 == script["max_output_bytes"] == 64000
+    assert script["native_image"] == image
+    assert script["native_cpu_limit_seconds"] == script["cpu_seconds"] == 60
+    assert script["network"] is False and script["timeout"] == 90
+
+
+def test_cannot_retire_alternate_model_required_by_skill(app: Path) -> None:
+    document = yaml.safe_load(source(app).read_text())
+    document["actions"] = [
+        document["actions"][0],
+        {"action": "jvagent/litellm_lm"},
+        {"action": "jvagent/ollama_lm"},
+    ]
+    source(app).write_text(yaml.safe_dump(document))
+    asset = source(app).parent / "skills/answer/SKILL.md"
+    asset.write_text(
+        asset.read_text().replace(
+            "description: Answer",
+            "description: Answer\nrequires-actions: [OllamaLanguageModelAction]",
+        )
+    )
+    report, candidate = plan_harness_migration(
+        app, "demo/bot", skill="answer", retire_unused_services=["jvagent/ollama_lm"]
+    )
+    assert candidate is None
+    assert any("still requires" in issue for issue in report["blockers"])
+
+
+def test_retained_nested_model_service_reference_blocks_retirement(app: Path) -> None:
+    data = yaml.safe_load(source(app).read_text())
+    data["actions"] = [
+        data["actions"][0],
+        {"action": "jvagent/litellm_lm"},
+        {"action": "jvagent/ollama_lm"},
+        {
+            "action": "jvagent/task_monitor",
+            "context": {"settings": [{"service": "action:jvagent/ollama_lm"}]},
+        },
+    ]
+    source(app).write_text(yaml.safe_dump(data))
+    report, candidate = plan_harness_migration(
+        app, "demo/bot", skill="answer", retire_unused_services=["jvagent/ollama_lm"]
+    )
+    assert (
+        candidate is None
+        and "Retained configuration references a retired model service"
         in report["blockers"]
     )

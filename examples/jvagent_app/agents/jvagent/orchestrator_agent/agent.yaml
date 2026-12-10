@@ -224,7 +224,7 @@ actions:
       #    Both blocks below are spelled out for exactly that reason.
       channel_overrides:
         # Pin the Flow send so signup/appointment intents work turn-1 under lean
-        # surfacing (gpt-4.1-nano often skips use_skill / find_tool) — on the
+        # surfacing (gpt-4.1-mini often skips use_skill / find_tool) — on the
         # channels that can actually send a Flow, and nowhere else.
         whatsapp:
           pinned_tools:
@@ -310,7 +310,7 @@ actions:
     context:
       enabled: false
       model_action_type: OpenAILanguageModelAction
-      model: gpt-4.1-nano
+      model: gpt-4.1-mini
       sandbox_mode: true
       sandbox_user_scoped: true
       servers:
@@ -338,7 +338,7 @@ actions:
     context:
       enabled: true
       model_action_type: OpenAILanguageModelAction
-      model: gpt-4.1-nano
+      model: gpt-4.1-mini
       strategy: tree_search
       limit: 10
 
@@ -414,7 +414,7 @@ actions:
     context:
       enabled: true
       api_endpoint: https://api.openai.com/v1
-      model: gpt-4.1-nano
+      model: gpt-4.1-mini
       temperature: 0.2
       max_tokens: 4096
       timeout: 60
@@ -457,7 +457,7 @@ actions:
     context:
       enabled: true
       model_action_type: OpenAILanguageModelAction
-      model: gpt-4.1-nano
+      model: gpt-4.1-mini
       model_temperature: 0.3
 
   # Interview tool bundle — skills-v2 signup flow uses signup-interview skill.

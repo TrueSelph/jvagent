@@ -113,6 +113,10 @@ class PageIndexAction(Action):
     native_webhook_completion: bool = attribute(
         default=False, description="Enable accounted native jvforge completion"
     )
+    native_model_settings: Dict[str, Any] = attribute(
+        default_factory=dict,
+        description="Native PageIndex request settings within host ceilings",
+    )
     native_search_model: str = attribute(
         default="",
         description="SDK model for native tree search; empty uses the chat model",

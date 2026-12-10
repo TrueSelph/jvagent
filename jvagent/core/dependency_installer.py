@@ -201,12 +201,15 @@ def install_action_dependencies(metadata: Dict[str, Any], action_name: str) -> b
 
     disable_runtime_pip = env("JVAGENT_DISABLE_RUNTIME_PIP_INSTALL", default="").lower()
     if disable_runtime_pip in ("true", "1", "yes", "on"):
+        missing = [dep for dep in pip_deps if not check_pip_dependency_installed(dep)]
+        if not missing:
+            return True
         logger.error(
             "Action %s declares package.dependencies.pip but "
             "JVAGENT_DISABLE_RUNTIME_PIP_INSTALL is set; add these packages to your "
             "deployment image or requirements.txt: %s",
             action_name,
-            pip_deps,
+            missing,
         )
         return False
 

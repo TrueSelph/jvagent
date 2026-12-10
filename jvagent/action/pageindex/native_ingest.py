@@ -27,6 +27,7 @@ async def run_native_markdown_ingest(
     doc_name: str,
     requested_model: str | None,
     configured_model: str = "",
+    configured_settings: dict[str, Any] | None = None,
     on_started: Callable[[str], None] | None = None,
     assimilate: Callable[[CompleteText], Awaitable[dict[str, Any]]],
 ) -> dict[str, Any]:
@@ -54,6 +55,7 @@ async def run_native_markdown_ingest(
         result_receipt=_publication,
         on_started=on_started,
         configured_model=operation_model,
+        configured_settings=configured_settings,
     )
 
 
@@ -65,6 +67,7 @@ async def run_native_pdf_ingest(
     doc_name: str,
     requested_model: str | None,
     configured_model: str = "",
+    configured_settings: dict[str, Any] | None = None,
     on_started: Callable[[str], None] | None = None,
     assimilate: Callable[[Complete], Awaitable[dict[str, Any]]],
 ) -> dict[str, Any]:
@@ -81,6 +84,7 @@ async def run_native_pdf_ingest(
         result_receipt=_publication,
         on_started=on_started,
         configured_model=operation_model,
+        configured_settings=configured_settings,
     )
 
 

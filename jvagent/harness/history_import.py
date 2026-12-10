@@ -6,6 +6,7 @@ published user/assistant text and a separately labelled historical spend estimat
 
 import hashlib
 import json
+import math
 from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any
@@ -64,6 +65,73 @@ def _locked(conversation: Any) -> None:
     require_native_local_ownership()
     if not holds_conversation_mutation_lock(conversation.id):
         raise ValueError("Historical import requires the host conversation lock")
+
+
+def _single_attempt_receipt(metrics: list[Any]) -> Decimal:
+    """Reconcile the reference adapter's one successful attempt with its billed call."""
+    model_events = [
+        e
+        for e in metrics
+        if isinstance(e, dict)
+        and e.get("event_type") in ("model_attempt", "model_call")
+    ]
+    if not any(e["event_type"] == "model_attempt" for e in model_events):
+        return Decimal(0)
+    malformed = "Historical attempt or effect trace requires reconciliation"
+    if [e["event_type"] for e in model_events] != ["model_attempt", "model_call"]:
+        raise ValueError(malformed)
+    attempt, call = (e.get("data") for e in model_events)
+    if not isinstance(attempt, dict) or not isinstance(call, dict):
+        raise ValueError(malformed)
+    if (
+        set(attempt)
+        != {
+            "operation",
+            "attempt_number",
+            "provider",
+            "model",
+            "outcome",
+            "duration",
+            "usage_status",
+        }
+        or attempt["operation"] != "lm_query"
+        or type(attempt["attempt_number"]) is not int
+        or attempt["attempt_number"] != 1
+        or attempt["outcome"] != "succeeded"
+        or attempt["usage_status"] != "provider_unreported"
+        or attempt["provider"] != "litellm"
+        or call.get("provider") != "litellm"
+        or type(attempt["duration"]) not in (int, float)
+        or not math.isfinite(attempt["duration"])
+        or attempt["duration"] < 0
+    ):
+        raise ValueError(malformed)
+    usage = call.get("usage")
+    if (
+        not isinstance(usage, dict)
+        or any(
+            type(usage.get(k)) is not int or usage[k] < 0
+            for k in ("prompt_tokens", "completion_tokens", "total_tokens")
+        )
+        or not usage["total_tokens"]
+        or usage["total_tokens"] != usage["prompt_tokens"] + usage["completion_tokens"]
+    ):
+        raise ValueError(malformed)
+    record = call.get("cost_record")
+    cost = call.get("cost_usd")
+    if (
+        type(cost) not in (float, int)
+        or not math.isfinite(cost)
+        or cost <= 0
+        or not isinstance(record, dict)
+        or record.get("source") != "litellm_response_cost"
+        or record.get("estimated") is not False
+        or record.get("currency") != "USD"
+        or record.get("amount") != cost
+        or cost != usage.get("cost_usd")
+    ):
+        raise ValueError(malformed)
+    return Decimal(str(cost))
 
 
 async def inspect_history_import(
@@ -128,6 +196,7 @@ async def inspect_history_import(
         raise ValueError("Retained history count or bounds require reconciliation")
     messages = []
     source = []
+    reported_cost = Decimal(0)
     model_events = tokens = 0
     legacy.sort(
         key=lambda r: (
@@ -167,19 +236,28 @@ async def inspect_history_import(
             raise ValueError("Historical timestamps require reconciliation") from error
         prior = completed
         actions = c.get("actions", [])
+        allowed_actions = {"OrchestratorInteractAction", "ReplyAction"}
+        # The base artifact's intro only contributed a response parameter on
+        # the first message. Import its published result, never its directive.
+        if (
+            row["id"] == legacy[0]["id"]
+            and conversation.context.get("new_user") is True
+        ):
+            allowed_actions.add("IntroInteractAction")
         if not isinstance(actions, list) or any(
-            not isinstance(a, str)
-            or a not in {"OrchestratorInteractAction", "ReplyAction"}
-            for a in actions
+            not isinstance(a, str) or a not in allowed_actions for a in actions
         ):
             raise ValueError("Historical Actions require effect reconciliation")
         metrics = c.get("observability_metrics", [])
         if not isinstance(metrics, list):
             raise ValueError("Historical metrics require reconciliation")
+        reported_cost += _single_attempt_receipt(metrics)
         for event in metrics:
             if not isinstance(event, dict):
                 raise ValueError("Historical metrics require reconciliation")
             kind = event.get("event_type")
+            if kind == "model_attempt":
+                continue  # Already paired and accounted by the model_call receipt.
             if kind == "model_call":
                 data = event.get("data", {})
                 if not isinstance(data, dict):
@@ -295,6 +373,7 @@ async def inspect_history_import(
         "interaction_ids": [r["id"] for r in legacy],
         "model_events": model_events,
         "reported_tokens_minimum": tokens,
+        "reported_cost_usd_minimum": str(reported_cost),
         "legacy_ledger_usd": str(ledger) if ledger is not None else None,
         "messages": frozen,
         "messages_digest": digest(frozen),
@@ -313,6 +392,7 @@ def _public(plan: dict[str, Any]) -> dict[str, Any]:
         "interaction_ids",
         "model_events",
         "reported_tokens_minimum",
+        "reported_cost_usd_minimum",
         "legacy_ledger_usd",
         "messages_digest",
         "baseline",
@@ -453,7 +533,7 @@ async def apply_history_import(
         ledger = Decimal(plan["legacy_ledger_usd"] or "0")
         if (
             source_digest != plan["digest"]
-            or usd < ledger
+            or usd < max(ledger, Decimal(plan["reported_cost_usd_minimum"]))
             or tokens < plan["reported_tokens_minimum"]
             or requests < plan["model_events"]
             or (requests and usd == 0)

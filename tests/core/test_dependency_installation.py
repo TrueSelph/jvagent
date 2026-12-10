@@ -145,6 +145,17 @@ class TestDependencyInstallation:
                 assert result is False
                 mock_install.assert_not_called()
 
+    def test_preinstalled_dependency_with_installation_disabled(self) -> None:
+        metadata = {"package": {"dependencies": {"pip": ["requests>=2"]}}}
+        with (
+            patch("jvspatial.env.env", return_value="true"),
+            patch(
+                "jvagent.core.dependency_installer.install_pip_dependencies"
+            ) as install,
+        ):
+            assert install_action_dependencies(metadata, "test_action")
+            install.assert_not_called()
+
     def test_check_pip_dependency_installed_simple_name(self):
         """Test checking if a simple package is installed."""
         # This test uses a package we know is installed (logging)

@@ -1,5 +1,7 @@
 # Native harness configuration migration
 
+[Reference Orchestrator cutover and rollback rehearsal](../plans/2026-12-10-reference-harness-cutover.md) records the script policy, model-service settings, retained conversation and remaining release gates.
+
 This is an offline configuration-candidate tool, not a graph upgrader. The
 [execution plan](../plans/2026-11-04-harness-rebuild-execution.md) still governs
 compatibility, state migration, cutover and engine deletion. Existing released

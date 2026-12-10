@@ -9,6 +9,20 @@ from typing import Any
 
 import yaml
 
+_MODEL_ARCHETYPES = {
+    "jvagent/openai_lm": "OpenAILanguageModelAction",
+    "jvagent/ollama_lm": "OllamaLanguageModelAction",
+    "jvagent/litellm_lm": "LiteLLMLanguageModelAction",
+}
+
+
+def model_service_references(names: Sequence[str]) -> set[str]:
+    return {
+        alias
+        for name in names
+        for alias in (name, "action:" + name, _MODEL_ARCHETYPES[name])
+    }
+
 
 def _inventory(root: Path) -> dict[str, tuple[Path, dict[str, Any]]]:
     """Retain authored-name precedence without legacy best-effort fallbacks."""
@@ -193,6 +207,21 @@ def migrate_skill_selection(
                 )
                 continue
             directory, metadata = member
+            dependencies = metadata.get("requires-actions", [])
+            if not isinstance(dependencies, list) or not all(
+                isinstance(dep, str) for dep in dependencies
+            ):
+                blockers.append(
+                    f"Selected skill {index} has invalid required Action declarations"
+                )
+                continue
+            if model_service_references(
+                report.get("retiring_model_services", [])
+            ).intersection(dependencies):
+                blockers.append(
+                    f"Selected skill {index} still requires a retired model service"
+                )
+                continue
             if (
                 report["mappings"].get("jvagent/pageindex_action")
                 == "jvagent/pageindex_read"

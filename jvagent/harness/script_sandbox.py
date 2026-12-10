@@ -24,6 +24,7 @@ class NativeScriptSandbox(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     image: str = Field(pattern=r"^(?:[^\s]+@)?sha256:[0-9a-f]{64}$")
     timeout: float = Field(default=60, gt=0, le=120, allow_inf_nan=False)
+    cpu_limit_seconds: int | None = Field(default=None, ge=1, le=120, strict=True)
     max_output_chars: int = Field(default=64_000, ge=256, le=64_000, strict=True)
     _asset_snapshot: dict[str, bytes] | None = PrivateAttr(default=None)
     _asset_directories: tuple[Path, ...] | None = PrivateAttr(default=None)
@@ -39,18 +40,32 @@ class NativeScriptSandbox(BaseModel):
             raise ValueError("Native scripts require isolated, network-free storage")
         defaults = {
             "memory_mb": 2048,
-            "cpu_seconds": 30,
+            "cpu_seconds": context.get("native_cpu_limit_seconds") or 30,
             "max_procs": 0,
             "max_file_mb": 256,
         }
-        if any(context.get(key, value) != value for key, value in defaults.items()):
+        if any(
+            type(context.get(key, value)) is not int or context.get(key, value) != value
+            for key, value in defaults.items()
+        ):
             raise ValueError(
                 "Custom legacy resource settings require explicit native migration"
+            )
+        output_bytes = context.get("max_output_bytes", 64_000)
+        output_chars = context.get("native_max_output_chars")
+        if output_chars is not None and (
+            type(output_bytes) is not int
+            or type(output_chars) is not int
+            or 4 * output_chars > output_bytes
+        ):
+            raise ValueError(
+                "Native shell character ceiling exceeds the legacy byte allowance"
             )
         return cls(
             image=context.get("native_image", ""),
             timeout=context.get("timeout", 60),
-            max_output_chars=context.get("max_output_bytes", 64_000),
+            cpu_limit_seconds=context.get("native_cpu_limit_seconds"),
+            max_output_chars=output_bytes if output_chars is None else output_chars,
         )
 
     def check_arguments(self, arguments: dict[str, Any]) -> None:
@@ -148,6 +163,13 @@ class NativeScriptSandbox(BaseModel):
                     "--security-opt=no-new-privileges",
                     "--memory=512m",
                     "--cpus=1",
+                    *(
+                        (
+                            f"--ulimit=cpu={self.cpu_limit_seconds}:{self.cpu_limit_seconds}",
+                        )
+                        if self.cpu_limit_seconds is not None
+                        else ()
+                    ),
                     "--pids-limit=128",
                     # Explicit mount mode survives Docker restart; the SDK's
                     # shorthand tmpfs otherwise resets its PID directory to 0755.
@@ -189,7 +211,7 @@ class NativeScriptSandbox(BaseModel):
             "agent_id": agent_id,
             "user_id": user_id,
             "session_id": session_id,
-            "configuration": self.model_dump(mode="json"),
+            "configuration": self.model_dump(mode="json", exclude_none=True),
             "assets": {
                 name: "sha256:" + hashlib.sha256(content).hexdigest()
                 for name, content in assets.items()

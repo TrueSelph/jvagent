@@ -217,7 +217,7 @@ async def test_import_preserves_original_and_separates_baseline_from_typed_histo
     ],
 )
 async def test_invalid_baseline_cannot_modify_history_or_spend(
-    changes: dict[str, Any]
+    changes: dict[str, Any],
 ) -> None:
     c, _ = await legacy()
     async with conversation_mutation_lock(c.id):
@@ -524,3 +524,94 @@ async def test_utc_approved_legacy_root_can_follow_aware_blocked_notice() -> Non
     )
     assert "CEDAR-83" in str(messages)
     assert source["blocked_interaction_ids"] == [blocked.id]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "case",
+    [
+        "paired",
+        "retry",
+        "missing",
+        "unbilled",
+        "bad_tokens",
+        "different_provider",
+        "undercounted_cost",
+    ],
+)
+async def test_reference_single_attempt_requires_one_billed_receipt(case: str) -> None:
+    c, turn = await legacy()
+    attempt = {
+        "operation": "lm_query",
+        "attempt_number": 1,
+        "provider": "litellm",
+        "model": "openai/gpt-4.1",
+        "outcome": "succeeded",
+        "duration": 0.2,
+        "usage_status": "provider_unreported",
+    }
+    receipt = turn.observability_metrics[0]
+    receipt["data"].update(
+        provider="litellm",
+        cost_usd=0.24,
+        cost_record={
+            "source": "litellm_response_cost",
+            "amount": 0.24,
+            "estimated": False,
+            "currency": "USD",
+        },
+    )
+    receipt["data"]["usage"]["cost_usd"] = 0.24
+    if case == "retry":
+        attempt["attempt_number"] = 2
+    if case == "different_provider":
+        attempt["provider"] = "other"
+    if case == "unbilled":
+        receipt["data"].pop("cost_usd")
+    if case == "bad_tokens":
+        receipt["data"]["usage"]["total_tokens"] = 0
+    turn.observability_metrics = [{"event_type": "model_attempt", "data": attempt}]
+    if case != "missing":
+        turn.observability_metrics.append(receipt)
+    await turn.save()
+    async with conversation_mutation_lock(c.id):
+        if case == "paired":
+            plan = await inspect_history_import(c)
+            assert (
+                plan["model_events"],
+                plan["reported_tokens_minimum"],
+                plan["reported_cost_usd_minimum"],
+            ) == (1, 30, "0.24")
+        elif case == "undercounted_cost":
+            with pytest.raises(ValueError):
+                await apply(c, usd=Decimal("0.21"))
+        else:
+            with pytest.raises(ValueError, match="requires reconciliation"):
+                await inspect_history_import(c)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("first_user", [True, False])
+async def test_base_artifact_intro_imports_only_the_published_text(
+    first_user: bool,
+) -> None:
+    c, turn = await legacy()
+    c.context["new_user"] = first_user
+    await c.save()
+    turn.actions = ["IntroInteractAction", "OrchestratorInteractAction", "ReplyAction"]
+    turn.parameters = [
+        {
+            "action_name": "IntroInteractAction",
+            "response": "private-intro-directive",
+            "executed": True,
+        }
+    ]
+    await turn.save()
+    async with conversation_mutation_lock(c.id):
+        if first_user:
+            plan = await inspect_history_import(c)
+            assert turn.response in str(plan["messages"])
+            assert "private-intro-directive" not in str(plan["messages"])
+        else:
+            with pytest.raises(ValueError, match="effect reconciliation"):
+                await inspect_history_import(c)

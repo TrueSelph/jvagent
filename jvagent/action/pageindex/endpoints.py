@@ -927,6 +927,7 @@ async def _ingest_locally(
                 doc_name=options["doc_name"],
                 requested_model=options.get("model"),
                 configured_model=profile.native_ingestion_model,
+                configured_settings=profile.native_model_settings,
                 assimilate=pdf_assimilate,
             )
         except (UsageLimitExceeded, SpendLimitExceeded):
@@ -952,6 +953,7 @@ async def _ingest_locally(
         requested_model=options.get("model"),
         assimilate=assimilate,
         configured_model=profile.native_ingestion_model,
+        configured_settings=profile.native_model_settings,
     )
 
 
@@ -2004,6 +2006,7 @@ async def search_documents_endpoint(
                         query=query,
                         search=search,
                         configured_model=profile.native_search_model,
+                        configured_settings=profile.native_model_settings,
                     )
                 }
             except Exception as exc:
@@ -2256,6 +2259,7 @@ async def pageindex_llm_webhook(request: Request, agent_id: str) -> Dict[str, An
                     actor=actor,
                     payload=data,
                     configured_model=core_action.native_callback_model,
+                    configured_settings=core_action.native_model_settings,
                 )
             except ValidationError:
                 raise

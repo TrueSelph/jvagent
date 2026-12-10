@@ -18,6 +18,7 @@ async def run_native_callback(
     actor: str,
     payload: dict[str, Any],
     configured_model: str = "",
+    configured_settings: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Use host provider and media policy while preserving the callback response."""
     prompt = payload.get("prompt")
@@ -72,4 +73,5 @@ async def run_native_callback(
         channel=CHANNEL,
         operation=operation,
         configured_model=operation_model,
+        configured_settings=configured_settings,
     )
