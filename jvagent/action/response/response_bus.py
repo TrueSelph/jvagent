@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple
 
 from jvagent.action.egress_gate import EgressGate, scrub_text
 from jvagent.action.response.message import ResponseMessage
+from jvagent.action.response.native_delivery import record_web_delivery
 from jvagent.action.response.policy import egress_parameters as _egress_parameters
 from jvagent.action.response.thought_formatting import (
     normalize_thought_text_for_publish,
@@ -537,6 +538,7 @@ class ResponseBus:
         if message_category == "thought" and not message_segment_id:
             message_segment_id = f"thought-{uuid.uuid4().hex[:10]}"
         prefiltered_nonstream = False
+        original_content = content
 
         # Evaluate non-streaming filters before claiming the interaction's only
         # user egress. A fail-fast rejection must not latch delivery, persist the
@@ -580,8 +582,8 @@ class ResponseBus:
             )
             if not filter_ok:
                 return
-            if flush_message.channel in self._channel_adapters:
-                adapter = self._channel_adapters[flush_message.channel]
+            adapter = self._channel_adapters.get(flush_message.channel)
+            if adapter is not None:
                 effective_relay = (
                     relay_to_adapters if relay_override is None else relay_override
                 )
@@ -600,6 +602,14 @@ class ResponseBus:
                 and full_content
                 and not deliver_transient
             ):
+                durable_web = (
+                    not stream
+                    and not is_card
+                    and adapter is None
+                    and record_web_delivery(
+                        interaction, flush_message, original_content=original_content
+                    )
+                )
                 if not is_card and hasattr(interaction, "mark_emitted"):
                     interaction.mark_emitted()
                 await self._append_to_interaction_response_impl(
@@ -607,6 +617,12 @@ class ResponseBus:
                     message_type="adhoc",
                     content=full_content,
                 )
+                if durable_web:
+                    from jvspatial import flush_deferred_entities
+
+                    # Save the receipt and governed text before notifying local
+                    # subscribers. A new process can serve the same message ID.
+                    await flush_deferred_entities(interaction, strict=True)
             elif (
                 flush_message.category == "thought"
                 and interaction is not None

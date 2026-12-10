@@ -5,7 +5,7 @@ from typing import Any
 from jvagent.action.parameters import reply_core_parameters
 
 
-def _bound_native_run(interaction: Any) -> bool:
+def is_bound_native_run(interaction: Any) -> bool:
     """Use persisted host scope, never a request/message metadata bypass flag."""
     run = getattr(interaction, "native_run", None)
     state = getattr(interaction, "native_steps", None)
@@ -52,7 +52,7 @@ def egress_parameters(interaction: Any) -> list[Any] | None:
     and old execution removal are complete. This never changes access or delivery.
     """
     pool = getattr(interaction, "parameters", None) if interaction is not None else None
-    if _bound_native_run(interaction):
+    if is_bound_native_run(interaction):
         if pool is None:
             return []
         if not isinstance(pool, list) or any(

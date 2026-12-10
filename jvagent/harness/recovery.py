@@ -17,6 +17,7 @@ from pydantic_ai.messages import (
 from pydantic_ai_harness.step_persistence import continue_run, is_provider_valid
 from pydantic_ai_harness.step_persistence.recovery import inspect_recovery
 
+from jvagent.action.response.native_delivery import has_durable_web_delivery
 from jvagent.harness.media_store import NativeMediaError, NativeMediaMissing
 from jvagent.harness.step_store import InteractionStepStore
 
@@ -244,8 +245,9 @@ async def _history_for_run(
 
     The latter discards all outputs of the failed run, including paid but
     undelivered answers. Existing receipts and effect records remain intact.
-    Interrupted workers, unresolved effects and uncertain delivery require
-    explicit reconciliation instead. Admission must hold the conversation lock.
+    Interrupted browser delivery can continue when the graph holds the published
+    reply and the SDK checkpoint is terminal. Unresolved effects and other
+    uncertain delivery require reconciliation. Admission holds the conversation lock.
     """
     if previous is None:
         return [], {}
@@ -259,10 +261,24 @@ async def _history_for_run(
     record = await store.get_run(run_id=identity)
     if record is None or record.conversation_id != session_id or record.parent_run_id:
         raise NativeHistoryError("Native history has no matching root registration")
-    if run.get("status") == "delivered":
+    delivered = run.get("status") == "delivered"
+    recovered_web = not delivered and has_durable_web_delivery(previous)
+    if recovered_web:
+        events = await store.list_events(run_id=identity)
+        if (
+            not events
+            or events[-1].kind != "run_completed"
+            or await store.list_unresolved_tool_effects(run_id=identity)
+        ):
+            raise NativeHistoryError("Previous native delivery requires reconciliation")
+    if delivered or recovered_web:
         settled = await store.latest_snapshot(run_id=identity)
         if settled is None or settled.conversation_id != session_id:
             raise NativeHistoryError("Native history has no scoped delivery checkpoint")
+        if recovered_web and not is_provider_valid(settled.messages):
+            raise NativeHistoryError(
+                "Native history has no settled delivery checkpoint"
+            )
         from jvagent.harness.suggestions import settle_delivered_suggestions
 
         await settle_delivered_suggestions(previous, store, record)

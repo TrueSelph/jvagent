@@ -2,6 +2,8 @@
 
 from typing import Any, AsyncIterator
 
+from jvagent.action.response.native_delivery import has_durable_web_delivery
+
 REPLAY_INTERACTIONS = 20
 REPLAY_TRACE_ENTRIES = 200
 
@@ -9,11 +11,10 @@ REPLAY_TRACE_ENTRIES = 200
 async def replay_completed_replies(
     conversation: Any, *, user_id: str
 ) -> AsyncIterator[dict[str, Any]]:
-    """Project a bounded terminal history window into ordinary response frames.
+    """Read an authorized window of completed or durably published replies.
 
-    This is channel readback, not SDK execution replay or adapter redelivery.
-    Uncertain/incomplete runs and unapproved historical rows are excluded.
-    Each frame is reauthorized by the endpoint.
+    Interrupted web publication requires a browser receipt and a terminal SDK
+    run. Each frame is reauthorized by the endpoint.
     """
     if conversation is None or conversation.user_id != user_id:
         return
@@ -76,12 +77,13 @@ async def replay_completed_replies(
             continue
         delivery = run.get("delivery", {})
         run_id = run.get("run_id")
+        completed = run.get("status") == "delivered" and interaction.closed
+        recovered_web = not completed and has_durable_web_delivery(interaction)
         if (
             interaction.conversation_id != conversation.id
             or interaction.session_id != conversation.session_id
             or interaction.user_id != user_id
-            or run.get("status") != "delivered"
-            or not interaction.closed
+            or not (completed or recovered_web)
             or not interaction.has_emitted()
             or not interaction.response
             or not isinstance(run_id, str)
@@ -101,6 +103,10 @@ async def replay_completed_replies(
             or record.conversation_id != conversation.session_id
             or not events
             or events[-1].kind != "run_completed"
+            or (
+                recovered_web
+                and await store.list_unresolved_tool_effects(run_id=run_id)
+            )
         ):
             continue
         # Do not return arbitrary persisted host/request metadata. This small

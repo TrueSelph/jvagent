@@ -26,7 +26,7 @@ Keep #260 in draft until the remaining migration and release gates below pass.
 | W0 dependencies and inventory | The native build pins Pydantic AI 2.66.0, Harness 0.66.0, FastMCP client 4.1.6 and jvspatial 0.2.4 (`pyproject.toml:32`, `:47`, `:53`). A fresh Python 3.11 environment passed dependency checking. The [asset inventory](../runbooks/harness-asset-coverage.md) tracks source coverage. Requalify affected deployment profiles when versions change. |
 | W1 native execution | The public SDK Agent owns execution (`jvagent/harness/native.py:598`). A live GPT-4.1 turn below used a single request for literal publication. Test configured egress separately for each external channel before cutover. |
 | W2 modular Actions and skills | Composed Action contributions and credentialed read-only MCP now have regression coverage. The signed-in browser test exercised the skill and named caller policy together. Qualify each additional extension class against its declared capabilities before enabling it. See the [skill contract](../runbooks/native-skill-catalog.md). |
-| W3 effects and recovery | The deadline tests exercise uncertainty after a write starts. Local card deduplication has concurrency coverage. Opt-in PostgreSQL saves check the generation for foreground turns, native task dispatch and native recovery and migration approvals. Distributed ownership remains refused (`jvagent/core/execution_owner.py:142`). Qualify task maintenance, general graph mutations, external effects and durable channel delivery across workers before widening that guard. See [foreground graph fencing](#postgresql-foreground-graph-fencing). |
+| W3 effects and recovery | The deadline tests exercise uncertainty after a write starts. Local card deduplication has concurrency coverage. Opt-in PostgreSQL saves check the generation for foreground turns, native task dispatch and native recovery and migration approvals. A committed browser reply survives worker loss before notification. Distributed ownership remains refused (`jvagent/core/execution_owner.py:142`). Qualify task maintenance, general graph mutations and external effects and delivery across workers before widening that guard. See [browser publication recovery](#durable-browser-publication-after-process-loss). |
 | W4 compatibility | Both credential types completed SDK requests over loopback. A live model exercised the service-key read through jvchat. The [Integral issuer rehearsal](#integral-core-issuer-and-native-caller-qualification) covers account binding, real token rotation and a named read. Production tenant authorization, real downstream channels and remaining visitor-bound profiles require deployment evidence. For each, run an allowed operation, a denied one and a recovery case with delivery and usage readback. See the [qualification matrix](../plans/2026-11-04-harness-qualification-matrix.md). |
 | W5 migration and legacy deletion | The [reference cutover rehearsal](../plans/2026-12-10-reference-harness-cutover.md) closed the Orchestrator script and model-service declaration blockers and verified retained text and snapshot rollback. The [LeadGen reference rehearsal](#full-stock-leadgen-configuration) verified local cutover and same-wheel rollback after a committed write. The [cross-version rehearsal](#cross-version-leadgen-rollback) verified a later write in the bundled local storage profile. Broader rollback, historical usage and approval reconciliation, and legacy removal remain open. See the [migration runbook](../runbooks/native-harness-migration.md) and [PageIndex service boundary](../plans/2026-11-07-native-model-service-boundary.md). |
 | W6 release comparison | Run the predeclared 20 scenarios three times per implementation and record quality, latency and token usage. Thresholds include at least 95% scenario success, p95 latency within 1.2× baseline and median tokens within 1.1× baseline. The [120 measured browser turns](../plans/2026-12-10-workload-browser-sample.md) cover all twenty scenarios. Unassisted timeout recovery and independent review remain open. See the [acceptance thresholds](../plans/2026-11-04-harness-rebuild-progress.md#compatibility-inventory-and-pre-measurement-acceptance). |
@@ -391,3 +391,27 @@ regressions also verified that a detached Action could not authorize recovery,
 an identical usage reserve debited each SDK budget once, and effect approval
 retained the original SDK steps and caller file without another write. See
 `tests/harness/native/test_postgres_store.py:780`.
+
+## Durable browser publication after process loss
+
+ResponseBus saves the governed reply and its receipt together before
+notifying the default-channel browser. Readback and continuation verify the
+exact response digest, owned SDK registration and terminal event. They also
+check the root run for unresolved tool effects. The browser receipt applies
+when the channel has no delivery adapter.
+See `jvagent/action/response/native_delivery.py:32`,
+`jvagent/action/response/response_bus.py:605` and `jvagent/harness/recovery.py:265`.
+
+In a fresh PostgreSQL rehearsal the API process exited after the reply commit
+and before subscriber notification. The replacement process served the same
+message ID over authenticated SSE. A signed-in jvchat browser with an empty
+session index discovered the conversation and copied the stored reply. Readback
+made zero model requests. The next explicit user turn continued the same
+conversation through one loopback model request that carried the original
+user message and reply. The original Interaction retained every stored byte,
+including `pending_delivery`, and the replacement released generation two.
+The model endpoint was a local protocol fixture.
+
+Regression tests cover immediate and deferred graph saves, a failed publication
+write, a changed response, an unsettled SDK effect and a configured adapter.
+See `tests/harness/native/test_reply_replay.py:116`.
