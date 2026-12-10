@@ -287,3 +287,19 @@ second debit. See `tests/harness/native/test_reconciliation.py:54`.
 These controls qualify the local failure and restart path. The frozen W6
 comparison retains its results. Provider-backed remeasurement and independent
 review remain open.
+
+## Historical import cost floor
+
+The published-text import now checks the summed explicit USD amounts from the
+retained model calls alongside the conversation ledger. A model cost recorded
+in the receipt and its mirrors counts once. Conflicting values stop inspection.
+The same validation runs before a prepared approval can resume. See
+`jvagent/harness/history_import.py:136` and `:552`.
+
+Three controls passed on JSON and a fresh PostgreSQL backend. A retained
+USD 0.34 model call set the floor above the USD 0.20 conversation ledger, and a
+USD 0.21 approval was rejected. The other controls excluded inconsistent cost
+mirrors and preserved a previously prepared USD 0.21 approval for manual
+reconciliation. These cover published text and explicit retained model costs.
+Historical mutations and incomplete provider usage require separate approval.
+See `tests/harness/native/test_history_import.py:594`.

@@ -67,8 +67,8 @@ def _locked(conversation: Any) -> None:
         raise ValueError("Historical import requires the host conversation lock")
 
 
-def _single_attempt_receipt(metrics: list[Any]) -> Decimal:
-    """Reconcile the reference adapter's one successful attempt with its billed call."""
+def _validate_single_attempt_receipt(metrics: list[Any]) -> None:
+    """Require the reference adapter's successful attempt to have a billed call."""
     model_events = [
         e
         for e in metrics
@@ -76,7 +76,7 @@ def _single_attempt_receipt(metrics: list[Any]) -> Decimal:
         and e.get("event_type") in ("model_attempt", "model_call")
     ]
     if not any(e["event_type"] == "model_attempt" for e in model_events):
-        return Decimal(0)
+        return
     malformed = "Historical attempt or effect trace requires reconciliation"
     if [e["event_type"] for e in model_events] != ["model_attempt", "model_call"]:
         raise ValueError(malformed)
@@ -131,7 +131,35 @@ def _single_attempt_receipt(metrics: list[Any]) -> Decimal:
         or cost != usage.get("cost_usd")
     ):
         raise ValueError(malformed)
-    return Decimal(str(cost))
+
+
+def _recorded_call_cost(data: dict[str, Any]) -> Decimal:
+    """Read one USD amount from the legacy receipt and its optional mirrors."""
+    malformed = "Historical model cost receipt requires reconciliation"
+    record = data.get("cost_record")
+    if record is not None and (
+        not isinstance(record, dict) or record.get("currency") != "USD"
+    ):
+        raise ValueError(malformed)
+    usage = data.get("usage")
+    candidates = (
+        record.get("amount") if isinstance(record, dict) else None,
+        data.get("cost_usd"),
+        usage.get("cost_usd") if isinstance(usage, dict) else None,
+    )
+    amounts = set()
+    for value in candidates:
+        if value is None:
+            continue
+        if type(value) not in (float, int):
+            raise ValueError(malformed)
+        amount = Decimal(str(value))
+        if not amount.is_finite() or amount < 0:
+            raise ValueError(malformed)
+        amounts.add(amount)
+    if len(amounts) > 1:
+        raise ValueError(malformed)
+    return next(iter(amounts), Decimal(0))
 
 
 async def inspect_history_import(
@@ -251,7 +279,7 @@ async def inspect_history_import(
         metrics = c.get("observability_metrics", [])
         if not isinstance(metrics, list):
             raise ValueError("Historical metrics require reconciliation")
-        reported_cost += _single_attempt_receipt(metrics)
+        _validate_single_attempt_receipt(metrics)
         for event in metrics:
             if not isinstance(event, dict):
                 raise ValueError("Historical metrics require reconciliation")
@@ -263,6 +291,7 @@ async def inspect_history_import(
                 if not isinstance(data, dict):
                     raise ValueError("Historical model receipt is malformed")
                 model_events += 1
+                reported_cost += _recorded_call_cost(data)
                 calls = data.get("tool_calls")
                 if calls is not None and not isinstance(calls, list):
                     raise ValueError("Historical tool trace is malformed")
@@ -517,30 +546,25 @@ async def apply_history_import(
         if receipt["status"] == "applied":
             await _verify_counter(conversation, receipt)
             return _public(receipt)
-        plan = await inspect_history_import(
-            conversation, naive_timestamp_zone=naive_timestamp_zone
+    elif conversation.native_spend:
+        raise ValueError("Existing native spending requires separate reconciliation")
+    plan = await inspect_history_import(
+        conversation, naive_timestamp_zone=naive_timestamp_zone
+    )
+    if prior and plan["digest"] != source_digest:
+        raise ValueError("Historical source changed before import resumed")
+    ledger = Decimal(plan["legacy_ledger_usd"] or "0")
+    if (
+        source_digest != plan["digest"]
+        or usd < max(ledger, Decimal(plan["reported_cost_usd_minimum"]))
+        or tokens < plan["reported_tokens_minimum"]
+        or requests < plan["model_events"]
+        or (requests and usd == 0)
+    ):
+        raise ValueError(
+            "Historical baseline or source digest does not cover retained state"
         )
-        if plan["digest"] != source_digest:
-            raise ValueError("Historical source changed before import resumed")
-    else:
-        if conversation.native_spend:
-            raise ValueError(
-                "Existing native spending requires separate reconciliation"
-            )
-        plan = await inspect_history_import(
-            conversation, naive_timestamp_zone=naive_timestamp_zone
-        )
-        ledger = Decimal(plan["legacy_ledger_usd"] or "0")
-        if (
-            source_digest != plan["digest"]
-            or usd < max(ledger, Decimal(plan["reported_cost_usd_minimum"]))
-            or tokens < plan["reported_tokens_minimum"]
-            or requests < plan["model_events"]
-            or (requests and usd == 0)
-        ):
-            raise ValueError(
-                "Historical baseline or source digest does not cover retained state"
-            )
+    if not prior:
         policy = SpendLimits(
             store=ConversationSpendStore(conversation),
             budgets=native_budgets(run_limit, conversation_limit),

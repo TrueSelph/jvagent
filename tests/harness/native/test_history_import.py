@@ -591,6 +591,75 @@ async def test_reference_single_attempt_requires_one_billed_receipt(case: str) -
 
 
 @pytest.mark.asyncio
+async def test_standalone_cost_receipt_sets_a_floor_even_if_legacy_ledger_is_lower() -> (
+    None
+):
+    c, turn = await legacy()
+    call = turn.observability_metrics[0]["data"]
+    call.update(
+        cost_usd=0.34,
+        cost_record={
+            "source": "provider_reported",
+            "amount": 0.34,
+            "estimated": False,
+            "currency": "USD",
+        },
+    )
+    call["usage"]["cost_usd"] = 0.34
+    await turn.save()
+    async with conversation_mutation_lock(c.id):
+        facts = await inspect_history_import(c)
+        assert facts["reported_cost_usd_minimum"] == "0.34"
+        with pytest.raises(ValueError, match="does not cover retained state"):
+            await apply(c, usd=Decimal("0.21"))
+        receipt = await apply(c, usd=Decimal("0.34"))
+    assert receipt["baseline"]["usd"] == "0.34"
+
+
+@pytest.mark.asyncio
+async def test_standalone_cost_receipt_refuses_conflicting_amounts() -> None:
+    c, turn = await legacy()
+    call = turn.observability_metrics[0]["data"]
+    call.update(cost_usd=0.21, cost_record={"amount": 0.34, "currency": "USD"})
+    await turn.save()
+    async with conversation_mutation_lock(c.id):
+        with pytest.raises(
+            ValueError, match="model cost receipt requires reconciliation"
+        ):
+            await inspect_history_import(c)
+
+
+@pytest.mark.asyncio
+async def test_prepared_legacy_approval_must_cover_the_current_cost_floor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from jvagent.harness import history_import as importer
+
+    c, turn = await legacy()
+    turn.observability_metrics[0]["data"]["cost_usd"] = 0.34
+    await turn.save()
+
+    async def fail_before_spend(*args: Any, **kwargs: Any) -> None:
+        raise OSError("Synthetic interruption after the prepared import")
+
+    async with conversation_mutation_lock(c.id):
+        with monkeypatch.context() as old_release:
+            old_release.setattr(
+                importer, "_recorded_call_cost", lambda data: Decimal(0)
+            )
+            old_release.setattr(
+                importer.ConversationSpendStore, "add_many", fail_before_spend
+            )
+            with pytest.raises(OSError, match="after the prepared import"):
+                await apply(c, usd=Decimal("0.21"))
+        assert c.native_history_import["status"] == "prepared"
+        with pytest.raises(ValueError, match="does not cover retained state"):
+            await apply(c, usd=Decimal("0.21"))
+    assert c.native_history_import["status"] == "prepared"
+    assert c.native_spend == {}
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("first_user", [True, False])
 async def test_base_artifact_intro_imports_only_the_published_text(
     first_user: bool,

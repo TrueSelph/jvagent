@@ -295,6 +295,12 @@ by the server. These routes are not model tools. Source:
    counters, reapplication after rollback and whole-artifact rollback require
    separate handling. Source: `jvagent/harness/history_import.py:576`.
 
+Initial and resumed historical imports use the greater of the legacy
+conversation ledger and the sum of explicit USD amounts on retained model
+calls. The same amount recorded in multiple fields counts once. Conflicting
+amounts or currencies require reconciliation before approval. See
+`jvagent/harness/history_import.py:137` and `:554`.
+
 Admission currently requires completed default-channel ordinary text, settled
 reply delivery, no task/domain context or existing native spend, at most 64 legacy
 turns and no effects beyond reviewed reply/use_skill traces. Up to 32 qualified
