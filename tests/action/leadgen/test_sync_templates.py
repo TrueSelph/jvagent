@@ -181,3 +181,20 @@ async def test_sync_resyncs_when_profile_changes():
 
     assert ok is True
     assert len(mcp.client.calls) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("uid", ["visitor", "", " "])
+async def test_unresolved_caller_never_dispatches_lead(
+    uid: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import AsyncMock
+
+    mcp = _FakeMCP(["leadstore"])
+    scoped = AsyncMock(side_effect=RuntimeError("temporary lookup failure"))
+    monkeypatch.setattr(mcp, "get_client_for_user", scoped)
+    results, ok = await sync_mod.sync_to_destinations(
+        _FakeAction(mcp), [_dest()], {"name": "Jane"}, uid
+    )
+    assert not ok and results["leadstore"] != "ok" and not mcp.client.calls
+    assert scoped.await_count == (1 if uid.strip() else 0)

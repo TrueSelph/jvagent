@@ -85,6 +85,7 @@ def merge_spec_with_action_defaults(
         mode = cast(SyncMode, raw_mode)
         merged.sync = SyncDef(
             mode=mode,
+            storage_only=action.sync_storage_only,
             min_fields=list(action.sync_min_fields),
             require_any=list(action.sync_require_any),
             destinations=list(action.sync_destinations),
@@ -239,7 +240,9 @@ async def maybe_auto_sync(
         updated = dict(profile_data)
         updated[sync_mod.DIGEST_KEY] = sync_mod.compute_digest(profile_data)
         await record.set_yaml(updated)
-    status = "sync-complete" if any_success else "no-op"
+    status = "no-op"
+    if any_success:
+        status = "stored" if sync_cfg.storage_only else "sync-complete"
     logger.debug("leadgen sync: status=%s results=%s user=%s", status, results, user_id)
     return {"status": status, "results": results}
 
@@ -955,6 +958,12 @@ async def handle_capture(
             profile_data[HANDOFF_SNAPSHOT_KEY] = snapshot
             await record.update_yaml(
                 {HANDOFF_STATED_KEY: True, HANDOFF_SNAPSHOT_KEY: snapshot}
+            )
+        elif sync_result.get("status") == "stored":
+            attach_reply_directives(
+                result,
+                "Confirm that the details were saved. This receipt covers storage only. "
+                "A team hand-off, notification and future follow-up are unconfirmed.",
             )
         elif not result.get("missing_fields"):
             # Required fields are complete but the hand-off did not run. Say it

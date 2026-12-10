@@ -66,6 +66,7 @@ actions:
     context:
       enabled: true
       sync_mode: on_capture          # on_capture | on_complete | manual
+      sync_storage_only: true
       sync_min_fields: [name]        # all must be present before sync
       sync_require_any: [phone, email]  # at least one must be present
       sync_destinations:

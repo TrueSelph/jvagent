@@ -62,17 +62,11 @@ def _inventory(root: Path) -> dict[str, tuple[Path, dict[str, Any]]]:
 
 def _review_interview_policy(
     directory: Path,
-    metadata: dict[str, Any],
     actions: Sequence[dict[str, Any]],
     index: int,
     report: dict[str, Any],
 ) -> None:
     """Use the shipped domain admission contract; never import app hook code."""
-    if (
-        "interview" not in metadata
-        and metadata.get("extends") != "action:jvagent/interview"
-    ):
-        return
     from jvagent.action.interview.native import qualify_spec
     from jvagent.action.interview.spec import load_interview_spec_from_skill
 
@@ -188,8 +182,10 @@ def migrate_skill_selection(
 
         from jvagent.harness.skill_assets import project_skill, projected_workspace
 
-        async def validate(directory: Path, action_bases: dict[str, Path]) -> None:
-            _, document = project_skill(directory, action_bases=action_bases)
+        async def validate(
+            directory: Path, action_bases: dict[str, Path]
+        ) -> dict[str, Any]:
+            effective, document = project_skill(directory, action_bases=action_bases)
             catalog = await Skills(
                 ".",
                 include=[directory.name],
@@ -197,6 +193,7 @@ def migrate_skill_selection(
             ).load()
             if len(catalog.skills) != 1 or not catalog.skills[0].model_invocable:
                 raise ValueError("Selected skill requires official format migration")
+            return effective
 
         refs = []
         for index, name in enumerate(chosen, 1):
@@ -207,86 +204,13 @@ def migrate_skill_selection(
                 )
                 continue
             directory, metadata = member
-            dependencies = metadata.get("requires-actions", [])
-            if not isinstance(dependencies, list) or not all(
-                isinstance(dep, str) for dep in dependencies
+            if context.get("vision") is True and any(
+                not isinstance(metadata.get(key, []), list)
+                or any(not isinstance(v, str) for v in metadata.get(key, []))
+                for key in ("requires-actions", "allowed-tools", "requires-tools")
             ):
                 blockers.append(
-                    f"Selected skill {index} has invalid required Action declarations"
-                )
-                continue
-            if model_service_references(
-                report.get("retiring_model_services", [])
-            ).intersection(dependencies):
-                blockers.append(
-                    f"Selected skill {index} still requires a retired model service"
-                )
-                continue
-            if (
-                report["mappings"].get("jvagent/pageindex_action")
-                == "jvagent/pageindex_read"
-            ):
-                removed_tools = (
-                    "pageindex__assimilate",
-                    "pageindex__delete",
-                    "pageindex__list",
-                )
-                for key in ("allowed-tools", "requires-tools"):
-                    patterns = metadata.get(key, [])
-                    if isinstance(patterns, list) and any(
-                        fnmatchcase(tool, pattern)
-                        for pattern in patterns
-                        if isinstance(pattern, str)
-                        for tool in removed_tools
-                    ):
-                        blockers.append(
-                            f"Selected skill {index} declares tools unavailable on the native PageIndex read profile"
-                        )
-                        break
-            if "jvagent/skill_hub" in report.get("retired_actions", ()):
-                dependencies = metadata.get("requires-actions", [])
-                tools = (
-                    "skill_hub__search_registry",
-                    "skill_hub__install_skill",
-                    "skill_hub__list_installed",
-                    "skill_hub__remove_skill",
-                )
-                if (
-                    isinstance(dependencies, list)
-                    and any(
-                        dep in dependencies
-                        for dep in ("SkillHubAction", "jvagent/skill_hub")
-                    )
-                ) or any(
-                    fnmatchcase(tool, pattern)
-                    for key in ("allowed-tools", "requires-tools")
-                    if isinstance(metadata.get(key), list)
-                    for pattern in metadata[key]
-                    if isinstance(pattern, str)
-                    for tool in tools
-                ):
-                    blockers.append(
-                        f"Selected skill {index} requires legacy SkillHub; migrate its contract explicitly"
-                    )
-                    continue
-            if context.get("vision") is True and (
-                any(
-                    not isinstance(metadata.get(key, []), list)
-                    or any(not isinstance(v, str) for v in metadata.get(key, []))
-                    for key in ("requires-actions", "allowed-tools", "requires-tools")
-                )
-                or "VisionAction" in metadata.get("requires-actions", [])
-                or "jvagent/vision" in metadata.get("requires-actions", [])
-                or any(
-                    any(
-                        fnmatchcase("interpret_images", name)
-                        for name in metadata.get(key, [])
-                    )
-                    for key in ("allowed-tools", "requires-tools")
-                )
-            ):
-                blockers.append(
-                    f"Selected skill {index} depends on the legacy vision tool or Action; migrate its contract explicitly"
+                    f"Selected skill {index} needs valid prerequisites before vision migration"
                 )
                 continue
             extension = metadata.get("extends")
@@ -323,13 +247,83 @@ def migrate_skill_selection(
                     from jvagent.action.interview.native import native_skill_bases
 
                     bases = native_skill_bases()
-                asyncio.run(validate(directory, bases))
+                metadata = asyncio.run(validate(directory, bases))
             except (ValueError, RuntimeError):
                 blockers.append(
                     f"Selected skill {index} needs native format/name/spec migration"
                 )
                 continue
-            _review_interview_policy(directory, metadata, actions, index, report)
+            dependencies = metadata.get("requires-actions", [])
+            if model_service_references(
+                report.get("retiring_model_services", [])
+            ).intersection(dependencies):
+                blockers.append(
+                    f"Selected skill {index} still requires a retired model service"
+                )
+                continue
+            if (
+                report["mappings"].get("jvagent/pageindex_action")
+                == "jvagent/pageindex_read"
+            ):
+                removed_tools = (
+                    "pageindex__assimilate",
+                    "pageindex__delete",
+                    "pageindex__list",
+                )
+                for key in ("allowed-tools", "requires-tools"):
+                    patterns = metadata.get(key, [])
+                    if isinstance(patterns, list) and any(
+                        fnmatchcase(tool, pattern)
+                        for pattern in patterns
+                        if isinstance(pattern, str)
+                        for tool in removed_tools
+                    ):
+                        blockers.append(
+                            f"Selected skill {index} declares tools unavailable on the native PageIndex read profile"
+                        )
+                        break
+            if "jvagent/skill_hub" in report.get("retired_actions", ()):
+                tools = (
+                    "skill_hub__search_registry",
+                    "skill_hub__install_skill",
+                    "skill_hub__list_installed",
+                    "skill_hub__remove_skill",
+                )
+                if (
+                    isinstance(dependencies, list)
+                    and any(
+                        dep in dependencies
+                        for dep in ("SkillHubAction", "jvagent/skill_hub")
+                    )
+                ) or any(
+                    fnmatchcase(tool, pattern)
+                    for key in ("allowed-tools", "requires-tools")
+                    if isinstance(metadata.get(key), list)
+                    for pattern in metadata[key]
+                    if isinstance(pattern, str)
+                    for tool in tools
+                ):
+                    blockers.append(
+                        f"Selected skill {index} requires legacy SkillHub; migrate its contract explicitly"
+                    )
+                    continue
+            if context.get("vision") is True and (
+                "VisionAction" in metadata.get("requires-actions", [])
+                or "jvagent/vision" in metadata.get("requires-actions", [])
+                or any(
+                    any(
+                        fnmatchcase("interpret_images", name)
+                        for name in metadata.get(key, [])
+                    )
+                    for key in ("allowed-tools", "requires-tools")
+                )
+            ):
+                blockers.append(
+                    f"Selected skill {index} depends on the legacy vision tool or Action; migrate its contract explicitly"
+                )
+                continue
+            if extension == "action:jvagent/interview" or "interview" in metadata:
+                _review_interview_policy(directory, actions, index, report)
             refs.append(
                 str(directory.relative_to(root))
                 if name in app

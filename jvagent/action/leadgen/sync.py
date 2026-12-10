@@ -211,14 +211,12 @@ async def _sync_mcp(
         except Exception as exc:  # noqa: BLE001
             logger.debug("leadgen sync_mcp: ensure_servers failed: %s", exc)
 
+    if not uid or not uid.strip():
+        return False, "Lead sync requires a caller identity"
     try:
         client = await mcp_action.get_client_for_user(server_name, uid)
-    except Exception as exc:
-        try:
-            client = mcp_action.get_client(server_name)
-        except Exception as exc2:
-            return False, f"Cannot get MCP client for '{server_name}': {exc2}"
-        logger.debug("sync fallback client for %s: %s", server_name, exc)
+    except Exception:
+        return False, f"Cannot resolve caller's MCP client for '{server_name}'"
 
     # Upsert path: read sheet, find existing row by key, overwrite or append.
     if upsert_key:

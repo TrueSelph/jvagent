@@ -12,7 +12,7 @@
       {
         "path": "examples/jvagent_app/agents/jvagent/leadgen_agent/skills/example_leadgen/SKILL.md",
         "scope": "app-example",
-        "sha256": "sha256:b8a19a4eaad41c64317d9d86f2be48cdd850c4f10f227530b052f0c0643c04c8",
+        "sha256": "sha256:fc2e253963451fb50e654f7c6791d1046223cdf16d628a70bda3ee847101d6b6",
         "name": "example_leadgen",
         "spec": null,
         "extends": "action:jvagent/leadgen",
@@ -513,7 +513,7 @@
       {
         "path": "jvagent/action/leadgen/SKILL.md",
         "scope": "package",
-        "sha256": "sha256:4a34f16549137f67b758678e2c2017a63469872be9b8e2a4526e328585d601da",
+        "sha256": "sha256:973401b82ce526055e0d69dc1da1d7069f8a9f0a46cfb1f6ae75de87419cdb46",
         "name": "leadgen_base",
         "spec": null,
         "extends": null,
@@ -533,7 +533,7 @@
           "name"
         ],
         "tracked_directory_files": 20,
-        "tracked_directory_digest": "sha256:2b0c97863da03eb69f4fb511f5baeb01aab400a7aaf0656fd6554adfbb81a716"
+        "tracked_directory_digest": "sha256:337f30e1a35e5cd3295b4b106694fb5f31b9da931557ad6deb78f74d2e4e4281"
       },
       {
         "path": "jvagent/action/leadgen/examples/example_leadgen/SKILL.md",
@@ -1318,7 +1318,7 @@
         "name": "jvagent/leadgen",
         "archetype": "LeadGenAction",
         "tracked_directory_files": 20,
-        "tracked_directory_digest": "sha256:ff9e8b3c432d9a81a901b4a3f564565453ecb2a07b59cdba0bae2b0dc0a936f0"
+        "tracked_directory_digest": "sha256:8939d90646538e49c3709ae834ac31fa948ef53984e5f5ce137323bfdb09bff7"
       },
       {
         "path": "jvagent/action/mcp/info.yaml",
@@ -1327,7 +1327,7 @@
         "name": "jvagent/mcp",
         "archetype": "MCPAction",
         "tracked_directory_files": 11,
-        "tracked_directory_digest": "sha256:fad12534d8b56166998173c31da61c296d8a32b57acaeee30ec279322aacd557"
+        "tracked_directory_digest": "sha256:c7f32b6d30fe2809684fc0f3c4369568e2aa706039bbee44597685aaf3b47254"
       },
       {
         "path": "jvagent/action/mcp_oauth/info.yaml",
@@ -1712,7 +1712,7 @@
       {
         "path": "examples/jvagent_app/agents/jvagent/leadgen_agent/agent.yaml",
         "scope": "app-example",
-        "sha256": "sha256:fc12603075e4667c39d4a4a804ee15c4a0d00288f6a61c0f2a4a717e200dd4b3",
+        "sha256": "sha256:5dc798112fa28c43975d5a1fdc98446eb910d4c5c794407d2e211e65511411f6",
         "agent": "jvagent/leadgen_agent",
         "action_names": [
           "jvagent/orchestrator",
@@ -1756,7 +1756,7 @@
           }
         ],
         "tracked_directory_files": 11,
-        "tracked_directory_digest": "sha256:e5ad944ce4b0fea366233fbe1dbf6767fa9a90c3c10bd3e9a8410252a67eeb68"
+        "tracked_directory_digest": "sha256:f7107cc0dc9ae409c65971da2f93ed1fd52e58d9a4817c439363d2a79496b805"
       },
       {
         "path": "examples/jvagent_app/agents/jvagent/orchestrator_agent/agent.yaml",

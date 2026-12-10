@@ -384,7 +384,7 @@ async def test_sdk_control_loader_remains_bounded_by_sdk_run_timeout(
                 cancelled.set()
         return args
 
-    def respond(messages: Any, info: Any) -> ModelResponse:
+    async def respond(messages: Any, info: Any) -> ModelResponse:
         loader = next(t for t in info.function_tools if t.name == "load_capability")
         assert loader.tool_kind == "capability-load" and loader.timeout is None
         return ModelResponse(parts=[ToolCallPart("load_capability", {"id": "reader"})])
@@ -403,7 +403,8 @@ async def test_sdk_control_loader_remains_bounded_by_sdk_run_timeout(
     with pytest.raises(TimeoutError):
         await agent.run(
             "load",
-            timeout=0.1,
+            # Include SDK initialization and dispatch before the blocked hook.
+            timeout=2.0,
             capabilities=[Hooks(before_tool_execute=wait_for_loader)],
         )
     assert cancelled.is_set()

@@ -55,6 +55,10 @@ class LeadGenAction(Action):
             "when the sync is driven by sync_destinations above."
         ),
     )
+    sync_storage_only: bool = attribute(
+        default=False,
+        description="Acknowledge successful sync as storage without promising a hand-off.",
+    )
     sync_min_fields: List[str] = attribute(
         default_factory=list,
         description=(

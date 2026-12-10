@@ -49,6 +49,7 @@ leadgen:
     batch: true
   sync:
     mode: on_capture
+    storage_only: true
     min_fields: [name]
     require_any: [phone, email]
     # Any MCP server + tool — a flat file, spreadsheet, email, CRM, or DB.

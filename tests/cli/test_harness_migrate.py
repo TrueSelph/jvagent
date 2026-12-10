@@ -1566,6 +1566,7 @@ def test_full_reference_orchestrator_candidate_preserves_catalog_and_limits() ->
         == len(actions["jvagent/native_harness"]["skill_directories"])
         == 10
     )
+    assert list(actions["jvagent/native_harness"])[:2] == ["enabled", "planning"]
     assert actions["jvagent/native_harness"]["model_settings"]["max_tokens"] == 8192
     assert actions["jvagent/pageindex_read"]["native_model_settings"] == {
         "timeout": 60,
@@ -1579,7 +1580,10 @@ def test_full_reference_orchestrator_candidate_preserves_catalog_and_limits() ->
     assert script["network"] is False and script["timeout"] == 90
 
 
-def test_cannot_retire_alternate_model_required_by_skill(app: Path) -> None:
+@pytest.mark.parametrize("inherited", [False, True])
+def test_cannot_retire_alternate_model_required_by_skill(
+    app: Path, inherited: bool
+) -> None:
     document = yaml.safe_load(source(app).read_text())
     document["actions"] = [
         document["actions"][0],
@@ -1588,6 +1592,18 @@ def test_cannot_retire_alternate_model_required_by_skill(app: Path) -> None:
     ]
     source(app).write_text(yaml.safe_dump(document))
     asset = source(app).parent / "skills/answer/SKILL.md"
+    if inherited:
+        parent = asset.parent.parent / "parent"
+        parent.mkdir()
+        (parent / "SKILL.md").write_text(
+            asset.read_text().replace("name: answer", "name: parent")
+        )
+        asset.write_text(
+            asset.read_text().replace(
+                "name: answer", "name: answer\nextends: skill:parent"
+            )
+        )
+        asset = parent / "SKILL.md"
     asset.write_text(
         asset.read_text().replace(
             "description: Answer",
@@ -1621,3 +1637,25 @@ def test_retained_nested_model_service_reference_blocks_retirement(app: Path) ->
         and "Retained configuration references a retired model service"
         in report["blockers"]
     )
+
+
+@pytest.mark.parametrize(
+    "caller", ["jvagent/suggestions", "jvagent/task_creation_interact_action"]
+)
+@pytest.mark.parametrize("owner", ["jvagent/orchestrator", "jvagent/native_harness"])
+@pytest.mark.parametrize("enabled", [True, False])
+def test_model_callers_match_native_admission_without_provider_action(
+    app: Path, caller: str, owner: str, enabled: bool
+) -> None:
+    document = yaml.safe_load(source(app).read_text())
+    document["actions"][0]["action"] = owner
+    document["actions"].append({"action": caller, "context": {"enabled": enabled}})
+    source(app).write_text(yaml.safe_dump(document))
+    report, candidate = plan_harness_migration(app, "demo/bot", skill="answer")
+    if enabled:
+        assert report["status"] == "blocked" and candidate is None
+        assert any(caller in reason for reason in report["blockers"])
+    elif owner == "jvagent/native_harness":
+        assert report["status"] == "already_native"
+    else:
+        assert candidate is not None and not report["blockers"]

@@ -61,7 +61,7 @@ _NATIVE_ACTION_MODEL_SETTINGS = {
     },
     "jvagent/mcp": {"model_action_type", "model"},
 }
-_DIRECT = {"enabled", "weight", "description", "planning"}
+_DIRECT = ("enabled", "weight", "description", "planning")
 _LIMITS = {
     "activation_budget": ("max_requests", 20),
     "max_duration_seconds": ("timeout_seconds", 180.0),
@@ -256,7 +256,7 @@ def _retire_controls(
 
 
 _KNOWN = (
-    _DIRECT
+    set(_DIRECT)
     | set(_LIMITS)
     | set(_RETIRE)
     | set(_EMPTY)
@@ -777,9 +777,20 @@ def plan_harness_migration(
     if len(owners) != 1:
         blockers.append("Exactly one declared execution owner is required")
         return report, None
+    for action in actions:
+        if action["action"] in {
+            "jvagent/suggestions",
+            "jvagent/task_creation_interact_action",
+        }:
+            caller = action.get("context", {})
+            if not isinstance(caller, dict) or caller.get("enabled", True) is not False:
+                blockers.append(
+                    f"{action['action']} needs a native model service before cutover"
+                )
     owner = owners[0]
     if owner["action"] == "jvagent/native_harness":
-        report["status"] = "already_native"
+        if not blockers:
+            report["status"] = "already_native"
         return report, None
     _migrate_script_policy(actions, script_image, report)
     if set(owner) - {"action", "context"}:

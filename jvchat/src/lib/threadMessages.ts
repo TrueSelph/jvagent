@@ -155,6 +155,19 @@ function parseAssistantRun(
     interactionId ??= row.interactionId;
     if (isThoughtMessage(row)) {
       thoughts.push(row);
+    } else if (!row.content && Array.isArray(row.metadata?.suggestions) &&
+      Object.keys(row.metadata).every(key => key === "suggestions")) {
+      // Messenger quick replies travel as a separate content-free event. The
+      // final usage/debug receipt can land on that event in live or cached chat.
+      const index = textBlocks.length - 1;
+      const answer = textBlocks[index];
+      if (answer && row.interactionId && answer.interactionId === row.interactionId) {
+        textBlocks[index] = {
+          ...answer,
+          debugData: row.debugData ?? answer.debugData,
+          observability: row.observability ?? answer.observability,
+        };
+      }
     } else if (isTextAssistantMessage(row)) {
       textBlocks.push(row);
     }

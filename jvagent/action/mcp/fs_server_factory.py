@@ -66,9 +66,26 @@ def is_filesystem_mcp_server(raw: Dict[str, Any], use_jvfs: bool) -> bool:
 
 
 def build_jvfs_client(
-    rel_prefix: str, connect_t: float, call_t: float
+    rel_prefix: str, connect_t: float, call_t: float, *, files_root: str
 ) -> Tuple[str, List[str], MCPClientWrapper]:
     rel = (rel_prefix or "").replace("\\", "/").strip().strip("/")
+    # The MCP stdio transport inherits a limited environment. Supply storage
+    # configuration only to the bundled server, never to app-supplied commands.
+    provider = str(env("JVSPATIAL_FILE_STORAGE_PROVIDER") or "local").strip()
+    storage_env = {"JVSPATIAL_FILE_STORAGE_PROVIDER": provider}
+    if provider == "s3":
+        for key in (
+            "JVSPATIAL_S3_BUCKET_NAME",
+            "JVSPATIAL_S3_REGION",
+            "JVSPATIAL_S3_ENDPOINT_URL",
+            "JVSPATIAL_S3_ACCESS_KEY",
+            "JVSPATIAL_S3_SECRET_KEY",
+        ):
+            setting = env(key)
+            if setting:
+                storage_env[key] = str(setting)
+    else:
+        storage_env["JVSPATIAL_FILES_ROOT_PATH"] = os.path.abspath(files_root)
     cmd = sys.executable
     args: List[str] = ["-m", _JVFS_MODULE, "--root-prefix", rel]
     return (
@@ -78,7 +95,7 @@ def build_jvfs_client(
             "stdio",
             command=cmd,
             args=args,
-            env=None,
+            env=storage_env,
             url="",
             connect_timeout=connect_t,
             call_timeout=call_t,

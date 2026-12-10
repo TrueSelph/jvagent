@@ -66,3 +66,33 @@ Credential storage, status and refresh now use the owning agent as well as serve
 The clipboard response matched the persisted reply on all three turns. Additional protocol checks observed anonymous start and unauthenticated MCP read refused with HTTP 401, denied consent without a code, successful PKCE exchange, and a read before and after rotation. The issuer fixture used a local console email provider. Live downstream channel delivery and production tenant qualification remain open.
 
 Manual graph composition now refuses the legacy Suggestions and TaskCreation model callers on a native-owned agent before dispatch. The second reference agent still requires qualified native suggestion generation, LeadGen hook semantics and destination writes. See `jvagent/core/execution_owner.py:85`, `jvagent/action/suggestions/suggestions_interact_action.py:247` and `jvagent/action/task_creation_interact_action/task_creation_interact_action.py:139`.
+
+## LeadGen destination and model caller checks
+
+The reference destination is the bundled filesystem MCP server. Both stock LeadGen skills ran their existing post-capture hooks on separate synthetic WhatsApp interactions. Each hook filled name and phone from its own graph user. The capture Action persisted each profile and dispatched its configured write. A fresh MCP gateway and fresh stdio processes read the two distinct `lead.json` files back from the configured local store. Only the two fixture users' files existed there. The test exercised the Action and MCP transport directly. Native skill execution, hosted channels, S3 and outbound messaging remain separate gates. See `tests/action/mcp/test_filesystem_protocol.py:40`.
+
+The bundled MCP subprocess now receives the selected storage configuration, including the resolved local root. A LeadGen sync that cannot resolve its caller client returns a failure before dispatch. See `jvagent/action/mcp/fs_server_factory.py:68` and `jvagent/action/leadgen/sync.py:214`.
+
+Offline migration now reports enabled legacy Suggestions and TaskCreation callers even when the YAML declares no model service or already names a native owner. Model retirement and tool compatibility use the same inherited skill metadata the SDK will load. A child cannot lose its parent's required provider during migration. See `jvagent/cli/harness_migrate.py:781` and `jvagent/cli/harness_migration_skills.py:186`.
+
+Two authenticated jvchat turns then exercised the stock LeadGen declaration with GPT-4.1 and GPT-4o Mini, a fresh JSON graph and an empty local file store. The legacy and native dependency profiles used separate installations. The capture turn persisted the synthetic name and email in the signed-in user's lead.json and the copied reply matched the delivered Interaction. Its reply promised sales-team follow-up beyond the local file acknowledgement. The storefront turn returned a product answer and three quick replies on the browser stream. Both turns used the legacy execution owner.
+
+| Interaction | Measured result | Model calls | Tokens |
+| --- | --- | ---: | ---: |
+| `n.Interaction.095b725e848b4f58b0d9dfa9` | Capture, file readback and browser copy | 5 | 18,379 |
+| `n.Interaction.3403374237f840e4bbc29d90` | Storefront response and three quick replies | 4 | 12,733 |
+
+Jvchat displayed the content-free suggestions event as an extra assistant row, leaving the last Copy control disabled. Replaying the exact captured provider stream against the rebuilt client yielded one assistant action bar and copied the original stored reply. The replay made zero model calls. The tested ChatInterface bundle SHA-256 was `55f2182e5b3bfdfe1baf4dabb85fca28aeeca7d8bd8a7332a4b2ebf06e96aef8`. The legacy ledger also recorded nine unknown-cost calls across the two turns. See `jvchat/src/lib/threadMessages.ts:154` and `jvchat/src/lib/threadMessages.test.ts:128`.
+
+The reference now declares storage-only acknowledgement on both the Action destination and the skill-owned destination. A successful write returns `stored` and supplies a save acknowledgement without marking a hand-off. Existing hand-off destinations retain their declared workflow. See `jvagent/action/leadgen/engine.py:243`, `examples/jvagent_app/agents/jvagent/leadgen_agent/agent.yaml:69` and `examples/jvagent_app/agents/jvagent/leadgen_agent/skills/example_leadgen/SKILL.md:52`.
+
+A fresh authenticated browser repeated the original capture request after the change. Interaction `n.Interaction.97c4623fe3c14efca7fdf4a3` confirmed that the name and email were saved. The scoped file contained precisely those two fields, and the clipboard matched the stored reply. The five model calls used 18,253 tokens. The legacy ledger marked all five calls unknown-cost. This turn used the legacy LeadGen owner.
+
+The packaged migration also exposed process-dependent YAML key ordering. The planner now copies direct settings in a fixed order (`jvagent/cli/harness_migrate.py:64`). In a clean Python 3.12.15 installation, three CLI processes with different hash seeds produced an Orchestrator candidate byte-identical to the wheel cutover rehearsal. The LeadGen command reported six blockers and wrote no candidate. The unpublished wheel passed its dependency check and served the same ChatInterface bytes used in the browser. Its SHA-256 was `d6bb7225a6c960fbe819b429f1e44fa50dc3e1fcb3d63823d9375ebbaede7189`.
+
+The same installed wheel ran an isolated native profile containing the reference app's unchanged Storefront Action and its two stock product skills. GPT-4.1 loaded both skills through the SDK, called both storefront reads and reported Customer Insights at $249/month with a 14-day trial. After restart with both named reads denied for the same graph caller, the model reported that it could not check the catalog or FAQ. Both denied reads recorded failed receipts. Browser copies matched both persisted replies. Access policy and the app-local Action came through the ordinary bootstrap path. These two turns qualify the stock read workflows separately from the complete LeadGen agent.
+
+| Native storefront interaction | Model requests | Tokens | Unknown-cost calls |
+| --- | ---: | ---: | ---: |
+| Allowed `n.Interaction.e7c781ed24844196870f91a7` | 3 | 3,380 | 0 |
+| Denied `n.Interaction.70c60b9e9cd242e987a8b0c6` | 3 | 3,118 | 0 |

@@ -63,7 +63,15 @@ _GAP_FILL_DEPRECATED = frozenset({"priority", "qualification", "project_qualific
 _GAP_FILL_KEYS = frozenset({"batch"}) | _GAP_FILL_DEPRECATED
 _RELEVANT_WHEN_KEYS = frozenset({"any_present", "not_declined", "values_not"})
 _SYNC_KEYS = frozenset(
-    {"mode", "min_fields", "require_any", "destinations", "sales_contact", "timezone"}
+    {
+        "mode",
+        "min_fields",
+        "require_any",
+        "destinations",
+        "sales_contact",
+        "timezone",
+        "storage_only",
+    }
 )
 _HANDLER_KEYS = frozenset({"post_capture", "qualify", "on_sync"})
 _MESSAGES_KEYS = frozenset({"entity", "handoff_team", "contact_label", "visitor"})
@@ -107,6 +115,7 @@ class SyncDef:
     # Offered in the failed-hand-off directive. Empty means the directive
     # does not name a contact.
     sales_contact: str = ""
+    storage_only: bool = False
     # IANA timezone for ``{last_updated}`` in sync templates.
     timezone: str = "UTC"
 
@@ -288,7 +297,11 @@ def _parse_sync(data: Any) -> SyncDef:
         require_any = [str(x) for x in (data.get("require_any") or []) if x]
     else:
         require_any = []
+    storage_only = data.get("storage_only", False)
+    if not isinstance(storage_only, bool):
+        raise ValueError("sync.storage_only must be a boolean")
     return SyncDef(
+        storage_only=storage_only,
         mode=mode,  # type: ignore[arg-type]
         min_fields=min_fields,
         require_any=require_any,

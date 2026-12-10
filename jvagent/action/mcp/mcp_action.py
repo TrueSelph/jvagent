@@ -507,7 +507,9 @@ class MCPAction(Action):
             client: MCPClientWrapper
             if sb_mode and is_fs and use_jvfs:
                 rel = resolve_user_sandbox_relpath(raw_agent_id, def_user)
-                cmd, a, client = build_jvfs_client(rel, connect_timeout, call_timeout)
+                cmd, a, client = build_jvfs_client(
+                    rel, connect_timeout, call_timeout, files_root=files_root
+                )
                 command, args = cmd, a
             elif sb_mode and is_fs and not use_jvfs:
                 rel = resolve_user_sandbox_relpath(raw_agent_id, def_user)
@@ -968,7 +970,10 @@ class MCPAction(Action):
                     logger.debug("user sandbox provision: %s", e)
             if entry.use_jvfs:
                 _c, _a, cl = build_jvfs_client(
-                    urel, entry.connect_timeout, entry.call_timeout
+                    urel,
+                    entry.connect_timeout,
+                    entry.call_timeout,
+                    files_root=entry.files_root,
                 )
             else:
                 abs_u = absolute_under_files_root(entry.files_root, urel)

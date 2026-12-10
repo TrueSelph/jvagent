@@ -49,6 +49,7 @@ leadgen:
       phone: user_id
       full_name: user_name
   sync:
+    storage_only: true     # the file write confirms storage
     mode: on_capture       # on_capture | on_complete | manual
     min_fields: [full_name]   # empty default — declare gates you need
     require_any: [phone, email]

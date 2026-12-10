@@ -59,6 +59,15 @@ def test_sync_defaults_are_empty_gates():
     assert spec.sync.timezone == "UTC"
 
 
+def test_storage_only_requires_a_boolean() -> None:
+    with pytest.raises(ValueError, match="storage_only"):
+        parse_leadgen_spec(
+            {"sync": {"storage_only": "false"}},
+            source_dir="/tmp",
+            default_name="t",
+        )
+
+
 def test_messages_and_timezone_parse():
     spec = parse_leadgen_spec(
         {
