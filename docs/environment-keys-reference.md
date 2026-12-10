@@ -93,6 +93,7 @@ Used by [`jvagent/memory/distributed_conversation_lock.py`](../jvagent/memory/di
 - `JVAGENT_CONVERSATION_LOCK_TTL_SECONDS` - Lease TTL in seconds (default `45`). Renewed by heartbeat while held; increase for slow bootstrap on large apps.
 - `JVAGENT_CONVERSATION_LOCK_DYNAMODB_TABLE` - DynamoDB table name (partition key `lock_key`) when Redis is unavailable.
 - `JVAGENT_CONVERSATION_LOCK_DYNAMODB_TTL_SECONDS` - DynamoDB lease TTL (default `45`).
+- `JVAGENT_NATIVE_PG_FENCING` - Opt-in PostgreSQL generation checks for native foreground graph saves. See [the native migration runbook](../.planning/runbooks/native-harness-migration.md#postgresql-foreground-graph-fencing).
 
 Without Redis or DynamoDB, locks fall back to **in-process only** — safe for single-worker dev, **not** for parallel Lambda containers.
 

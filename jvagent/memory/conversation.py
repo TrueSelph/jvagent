@@ -9,6 +9,9 @@ from typing import TYPE_CHECKING, Any, Dict, List, Literal, Optional, Union
 from jvspatial.core import Node
 from jvspatial.core.annotations import attribute, compound_index
 from jvspatial.core.mixins import DeferredSaveMixin
+from pydantic import PrivateAttr
+
+from jvagent.memory.native_fence import NativeFencedSaveMixin
 
 if TYPE_CHECKING:
     from jvagent.memory.interaction import Interaction
@@ -79,7 +82,7 @@ def _events_for_history(events: Any, *, hide_correlation: bool = True) -> Any:
     [("tasks.status", 1), ("tasks.created_at", 1)],
     name="task_status_created",
 )
-class Conversation(DeferredSaveMixin, Node):
+class Conversation(DeferredSaveMixin, NativeFencedSaveMixin, Node):
     """Session-based conversation. session_id can be set or auto-generated.
 
     The Conversation node represents a conversation session belonging to a User.
@@ -107,6 +110,8 @@ class Conversation(DeferredSaveMixin, Node):
         interaction_limit: Maximum number of interactions to keep (0 = disabled, no pruning)
         context: Conversation context dictionary for storing state
     """
+
+    _native_fenced: bool = PrivateAttr(default=False)
 
     session_id: str = attribute(default="", description="Session identifier")
     user_id: str = attribute(indexed=True, default="", description="Owning user ID")

@@ -7,6 +7,8 @@ import time
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
+
 from jvagent.action.interact.endpoints import (
     _run_background_actions,
     _wait_for_stream_message,
@@ -139,8 +141,10 @@ async def test_background_actions_bind_interaction_to_context_for_observability(
         set_interaction(None)
 
 
+@pytest.mark.parametrize("native_graph_settled", [False, True])
 async def test_queued_stream_admission_after_old_deadline_still_returns_final(
     monkeypatch: Any,
+    native_graph_settled: bool,
 ) -> None:
     """Queued requests can take over five seconds to get their Interaction."""
     from types import SimpleNamespace
@@ -156,6 +160,7 @@ async def test_queued_stream_admission_after_old_deadline_still_returns_final(
         session_id="session",
         response_bus=None,
         background_actions=[],
+        native_graph_settled=native_graph_settled,
         get_report=AsyncMock(return_value=[]),
     )
     release = asyncio.Event()
@@ -177,7 +182,8 @@ async def test_queued_stream_admission_after_old_deadline_still_returns_final(
     monkeypatch.setattr(endpoints.asyncio, "sleep", sleep)
     monkeypatch.setattr(endpoints, "_issue_session_token", AsyncMock(return_value=None))
     monkeypatch.setattr(endpoints, "flush_deferred_entities", AsyncMock())
-    monkeypatch.setattr(endpoints, "_finalize_usage", AsyncMock())
+    finalize_usage = AsyncMock()
+    monkeypatch.setattr(endpoints, "_finalize_usage", finalize_usage)
     monkeypatch.setattr(
         endpoints,
         "build_interact_response",
@@ -204,4 +210,5 @@ async def test_queued_stream_admission_after_old_deadline_still_returns_final(
     assert any('"type": "start"' in chunk for chunk in chunks)
     assert any('"type": "final"' in chunk for chunk in chunks)
     assert not any('"type": "error"' in chunk for chunk in chunks)
-    interaction.close_interaction.assert_awaited_once()
+    assert interaction.close_interaction.await_count == int(not native_graph_settled)
+    assert finalize_usage.await_count == int(not native_graph_settled)

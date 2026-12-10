@@ -7,8 +7,10 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional
 from jvspatial.core import Node
 from jvspatial.core.annotations import attribute, compound_index
 from jvspatial.core.mixins import DeferredSaveMixin
+from pydantic import PrivateAttr
 
 from jvagent.action.model.base import logger
+from jvagent.memory.native_fence import NativeFencedSaveMixin
 
 if TYPE_CHECKING:
     from jvagent.memory.conversation import Conversation
@@ -70,7 +72,7 @@ def interaction_row_sort_key(row: Dict[str, Any]) -> tuple:
 
 
 @compound_index([("conversation_id", 1), ("started_at", -1)], name="conv_timestamp")
-class Interaction(DeferredSaveMixin, Node):
+class Interaction(DeferredSaveMixin, NativeFencedSaveMixin, Node):
     """Single exchange within a Conversation.
 
     The Interaction node represents a single user-agent exchange. It is a Node
@@ -104,6 +106,8 @@ class Interaction(DeferredSaveMixin, Node):
         completed_at: Interaction completion timestamp
         closed: Whether the interaction is closed
     """
+
+    _native_fenced: bool = PrivateAttr(default=False)
 
     # Context
     conversation_id: str = attribute(

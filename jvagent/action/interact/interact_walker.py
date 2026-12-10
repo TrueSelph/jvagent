@@ -114,10 +114,16 @@ class InteractWalker(Walker):
     _bootstrap_error: Optional[str] = (
         None  # outcome code from _bootstrap_interaction when failed
     )
+    _native_graph_settled: bool = False
     background_actions: List["InteractAction"] = (
         []
     )  # Actions deferred for post-interaction execution
     correlation_id: str = ""
+
+    @property
+    def native_graph_settled(self) -> bool:
+        """Report whether the fenced walker already persisted final usage."""
+        return self._native_graph_settled
 
     @property
     def tasks(self) -> "TaskStore":
@@ -672,8 +678,51 @@ class InteractWalker(Walker):
 
         if conv_id:
             async with conversation_mutation_lock(conv_id):
+                if self._native_execution:
+                    from jvagent.memory.native_fence import (
+                        NativeFenceUnavailable,
+                        native_turn_fence,
+                    )
+
+                    async with native_turn_fence(conv_id) as fence:
+                        if fence is not None:
+                            from jvagent.memory.conversation import Conversation
+
+                            # Session bootstrap can precede the preceding turn's
+                            # release. Load its committed state after admission.
+                            current = await Conversation.find_one({"id": conv_id})
+                            if (
+                                not isinstance(current, Conversation)
+                                or current.user_id != self.user_id
+                                or current.session_id != self.session_id
+                            ):
+                                raise NativeFenceUnavailable(
+                                    "Native conversation changed during admission"
+                                )
+                            current.context["new_user"] = self.new_user
+                            self.conversation = current
+                        result = await _run()
+                        if fence is not None and self.interaction is not None:
+                            await self._settle_native_graph(self.interaction)
+                        return result
                 return await _run()
         return await _run()
+
+    async def _settle_native_graph(self, interaction: "Interaction") -> None:
+        """Flush foreground completion before releasing its graph ownership."""
+        from jvspatial import flush_deferred_entities
+
+        from jvagent.action.interact.webhook_pipeline import finalize_usage
+        from jvagent.core.conversation_health.service import (
+            maybe_score_after_interaction,
+        )
+
+        interaction.streamed = self.stream
+        await interaction.close_interaction()
+        await flush_deferred_entities(interaction, self.conversation, strict=True)
+        await finalize_usage(interaction)
+        await maybe_score_after_interaction(self)
+        self._native_graph_settled = True
 
     async def initialize_interaction(self, agent: "Agent") -> InteractionInitResult:
         """Deterministic phase 1: memory, session, access, create Interaction (no Actions traversal).

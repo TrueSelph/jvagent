@@ -2,10 +2,12 @@
 
 import asyncio
 import json
+import multiprocessing
 import os
 import time
 import uuid
 from collections.abc import AsyncIterator
+from contextvars import Context
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
@@ -550,3 +552,195 @@ async def test_postgres_timeout_does_not_turn_retry_into_false_ack(
     # Require the explicit retry to acknowledge one durable record instead.
     await write()
     assert len(values(await postgres_scope.database.get("node", interaction.id))) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("deferred", [False, True])
+async def test_native_graph_fence_excludes_a_late_sdk_writer(
+    postgres_scope: PostgresScope, monkeypatch: pytest.MonkeyPatch, deferred: bool
+) -> None:
+    from jvspatial import flush_deferred_entities
+
+    from jvagent.memory.native_fence import NativeFenceUnavailable, native_turn_fence
+
+    monkeypatch.setenv("JVAGENT_NATIVE_PG_FENCING", "true")
+    monkeypatch.setenv("JVSPATIAL_ENABLE_DEFERRED_SAVES", str(deferred).lower())
+    conversation = await Conversation.create(user_id="caller", session_id="session")
+    old_action_writes = asyncio.Event()
+
+    async def detached_save(interaction: Interaction) -> None:
+        with pytest.raises(NativeFenceUnavailable, match="requires its turn scope"):
+            await interaction.save()
+            await flush_deferred_entities(interaction, strict=True)
+
+    async def delayed_save(
+        interaction: Interaction, step: InteractionStepStore
+    ) -> None:
+        await old_action_writes.wait()
+        with pytest.raises(NativeFenceUnavailable, match="lost graph ownership"):
+            await step.append_event(
+                StepEvent(run_id="first", step_index=1, kind="model_request_started")
+            )
+        interaction.native_run = {"run_id": "first", "status": "delivered"}
+        with pytest.raises(NativeFenceUnavailable, match="lost graph ownership"):
+            await interaction.save()
+            await flush_deferred_entities(interaction, strict=True)
+
+    async with native_turn_fence(conversation.id) as first:
+        assert first is not None
+        interaction = await conversation.add_interaction(utterance="First")
+        step = InteractionStepStore(interaction, agent_id="agent")
+        await step.register_run(
+            RunRecord(
+                run_id="first",
+                conversation_id="session",
+                metadata=step.registration_metadata(),
+            )
+        )
+        late = asyncio.create_task(delayed_save(interaction, step))
+    async with native_turn_fence(conversation.id) as second:
+        assert second is not None and second.generation > first.generation
+        old_action_writes.set()
+        await late
+        await asyncio.create_task(detached_save(interaction), context=Context())
+
+        current = await conversation.add_interaction(utterance="Second")
+        current_steps = InteractionStepStore(current, agent_id="agent")
+        await current_steps.register_run(
+            RunRecord(run_id="second", conversation_id="session")
+        )
+        await ConversationSpendStore(conversation).add_many(
+            [SpendEntry(key="conversation:test", usd=Decimal(".01"), requests=1)]
+        )
+    old = await postgres_scope.database.get("node", interaction.id)
+    assert old["context"]["native_steps"]["runs"][0]["metadata"][
+        "jv_worker_generation"
+    ] == str(first.generation)
+    assert not old["context"].get("native_run")
+    assert not old["context"]["native_steps"].get("events")
+    stored_conversation = await postgres_scope.database.get("node", conversation.id)
+    assert stored_conversation["context"]["last_interaction_id"] == current.id
+    assert (
+        stored_conversation["context"]["native_spend"]["conversation:test"]["spent"][
+            "requests"
+        ]
+        == 1
+    )
+
+
+@pytest.mark.asyncio
+async def test_native_graph_fence_refuses_live_owner_across_connections(
+    postgres_scope: PostgresScope, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from jvagent.memory.native_fence import NativeFenceUnavailable, native_turn_fence
+
+    monkeypatch.setenv("JVAGENT_NATIVE_PG_FENCING", "true")
+    first_context = get_default_context()
+    second_backend = PostgresDB(
+        dsn=postgres_scope.dsn,
+        schema_name=postgres_scope.schema,
+        min_size=1,
+        max_size=2,
+    )
+
+    async def contender(conversation_id: str) -> None:
+        set_default_context(GraphContext(database=second_backend))
+        with pytest.raises(NativeFenceUnavailable, match="previous native worker"):
+            async with native_turn_fence(conversation_id):
+                pytest.fail("A second connection acquired a live conversation")
+        async with native_turn_fence("independent-session") as permit:
+            assert permit is not None
+
+    try:
+        async with native_turn_fence("same-conversation"):
+            await asyncio.create_task(contender("same-conversation"), context=Context())
+    finally:
+        set_default_context(first_context)
+        await second_backend.close()
+
+
+def _hold_native_effect(
+    dsn: str, schema: str, conversation_id: str, ready: Path
+) -> None:
+    async def hold() -> None:
+        from jvagent.memory.native_fence import native_turn_fence
+
+        database = PostgresDB(dsn=dsn, schema_name=schema, min_size=1, max_size=2)
+        set_default_context(GraphContext(database=database))
+        async with native_turn_fence(conversation_id):
+            conversation = await Conversation.get(conversation_id)
+            interaction = await conversation.add_interaction(utterance="Pending effect")
+            interaction.native_run = {"run_id": "first", "status": "running"}
+            await interaction.save()
+            store = InteractionStepStore(interaction, agent_id="agent")
+            await store.register_run(
+                RunRecord(
+                    run_id="first",
+                    conversation_id="session",
+                    metadata=store.registration_metadata(),
+                )
+            )
+            await store.record_tool_effect(
+                ToolEffectRecord(
+                    run_id="first",
+                    tool_call_id="call",
+                    tool_name="write",
+                    status="started",
+                )
+            )
+            ready.write_text(interaction.id)
+            await asyncio.Event().wait()
+
+    asyncio.run(hold())
+
+
+@pytest.mark.asyncio
+async def test_native_graph_fence_reclaims_dead_worker_without_replaying_effect(
+    postgres_scope: PostgresScope, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from pydantic_ai_harness.step_persistence.recovery import inspect_recovery
+
+    from jvagent.harness.recovery import NativeHistoryError, history_for_new_turn
+    from jvagent.memory.native_fence import NativeFenceUnavailable, native_turn_fence
+
+    monkeypatch.setenv("JVAGENT_NATIVE_PG_FENCING", "true")
+    conversation = await Conversation.create(user_id="caller", session_id="session")
+    ready = tmp_path / "worker-ready"
+    worker = multiprocessing.get_context("spawn").Process(
+        target=_hold_native_effect,
+        args=(postgres_scope.dsn, postgres_scope.schema, conversation.id, ready),
+    )
+    worker.start()
+    try:
+        async with asyncio.timeout(30):
+            while not ready.is_file() or not ready.stat().st_size:
+                assert (
+                    worker.is_alive()
+                ), f"Worker exited before its effect ({worker.exitcode})"
+                await asyncio.sleep(0.05)
+        with pytest.raises(NativeFenceUnavailable, match="previous native worker"):
+            async with native_turn_fence(conversation.id):
+                pytest.fail("A replacement acquired ownership while the worker lived")
+    finally:
+        if worker.is_alive():
+            worker.kill()
+        await asyncio.to_thread(worker.join, 10)
+        assert worker.exitcode is not None
+        worker.close()
+
+    async with native_turn_fence(conversation.id) as replacement:
+        assert replacement is not None and replacement.generation == 2
+        interaction = await Interaction.get(ready.read_text())
+        inspection = await inspect_recovery(
+            store=InteractionStepStore(interaction), run_id="first"
+        )
+        assert len(inspection.unresolved) == 1
+        assert inspection.unresolved[0].tool_call_id == "call"
+        with pytest.raises(NativeHistoryError, match="reconcil"):
+            await history_for_new_turn(
+                interaction,
+                conversation_id=conversation.id,
+                user_id=conversation.user_id,
+                session_id=conversation.session_id,
+                conversation=conversation,
+            )

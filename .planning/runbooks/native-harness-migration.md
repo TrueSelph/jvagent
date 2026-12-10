@@ -376,6 +376,31 @@ this does not qualify every Python annotation or Action-specific constraint.
 Sources: `jvagent/harness/native.py:169`, `jvagent/harness/tool_schema.py:14`,
 `jvagent/tooling/signature_schema.py:143`.
 
+## PostgreSQL foreground graph fencing
+
+Set `JVAGENT_NATIVE_PG_FENCING=true` on a single declared native worker backed
+by PostgreSQL. JV Agent rejects the setting on other storage backends. Once
+the walker admits a turn, PostgreSQL issues a conversation generation and the
+walker reloads the committed conversation state. Each
+foreground `Conversation` and `Interaction` save checks that generation in
+the same short transaction, including SDK checkpoints, spend records and the
+walker's close and usage writes. See `jvagent/memory/native_fence.py:67`,
+`jvagent/action/interact/interact_walker.py:679` and
+`jvagent/harness/step_store.py:32`.
+
+If a worker exits without releasing its claim, a replacement can advance the
+generation only after verifying that the original process has exited in the
+same boot and PID namespace. An outstanding effect still goes through the
+existing reconciliation flow. Foreign or unverifiable owners require operator
+investigation. See `jvagent/memory/native_fence.py:105`,
+`jvagent/core/execution_owner.py:50` and `jvagent/harness/recovery.py:72`.
+Enable the option only on a workload whose foreground Actions finish their
+graph writes before returning. Background writers, operator mutations, graph
+edges and external delivery require separate qualification. The existing
+single-worker admission rule still applies. See
+`jvagent/core/execution_owner.py:142` and
+[the qualification results](../reviews/2026-12-10-pr260-harness-integration.md#postgresql-foreground-graph-fencing).
+
 ## Integral account reconnection
 
 For an existing Integral Core connection, open the migrated agent in jvchat, choose **Composer tools → MCPs**, and connect the account. Sign in to the intended Core tenant and approve the declared scopes. Complete this step for each agent that needs the account. An older credential without an owning agent stays in the graph until the operator retires it. The native client requires the agent-bound grant. See `jvagent/action/mcp/integral_oauth_auth.py:53` and `jvagent/action/mcp_oauth/mcp_oauth_action.py:634`.

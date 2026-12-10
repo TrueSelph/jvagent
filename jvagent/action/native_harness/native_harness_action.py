@@ -218,8 +218,14 @@ class NativeHarnessAction(InteractAction):
             validate_model_settings,
             validate_tool_execution_mode,
         )
+        from jvagent.memory.native_fence import (
+            native_fence_database,
+            native_pg_fencing_enabled,
+        )
 
         require_native_local_ownership()
+        if native_pg_fencing_enabled():
+            native_fence_database()
         validate_model_settings(self.model_settings)
         validate_input_media_types(self.input_media_types)
         validate_tool_execution_mode(self.tool_execution_mode)
@@ -293,6 +299,9 @@ class NativeHarnessAction(InteractAction):
             or conversation is None
         ):
             raise RuntimeError("Native execution requires admitted graph and responder")
+        from jvagent.memory.native_fence import require_native_turn_fence
+
+        require_native_turn_fence(conversation.id)
         if not getattr(visitor, "user_id", None) or not getattr(
             visitor, "session_id", None
         ):

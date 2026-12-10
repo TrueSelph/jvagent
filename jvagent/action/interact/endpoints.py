@@ -903,16 +903,13 @@ async def interact_endpoint(
 
                 set_interaction(None)
 
-                await interaction.close_interaction()
-
-                # Flush deferred saves (interaction and conversation) with error handling
-                async with profile.measure("flush_saves"):
-                    await flush_deferred_entities(
-                        interaction, walker.conversation, strict=False
-                    )
-
-                # Compute usage after flush so all model_call events are present
-                await _finalize_usage(interaction)
+                if not walker.native_graph_settled:
+                    await interaction.close_interaction()
+                    async with profile.measure("flush_saves"):
+                        await flush_deferred_entities(
+                            interaction, walker.conversation, strict=False
+                        )
+                    await _finalize_usage(interaction)
 
                 # Build response with environment-based filtering
                 async with profile.measure("build_response"):
@@ -949,7 +946,8 @@ async def interact_endpoint(
                         maybe_score_after_interaction,
                     )
 
-                    await maybe_score_after_interaction(walker)
+                    if not walker.native_graph_settled:
+                        await maybe_score_after_interaction(walker)
                 except Exception:
                     logger.error(
                         "Conversation Health post-turn scoring failed",
@@ -1235,15 +1233,12 @@ async def _stream_interaction(
 
             set_interaction(None)
 
-            # Close interaction
-            await interaction.close_interaction()
-            # Flush deferred saves (interaction and conversation) with error handling
-            await flush_deferred_entities(
-                interaction, walker.conversation, strict=False
-            )
-
-            # Compute usage after flush so all model_call events are present
-            await _finalize_usage(interaction)
+            if not walker.native_graph_settled:
+                await interaction.close_interaction()
+                await flush_deferred_entities(
+                    interaction, walker.conversation, strict=False
+                )
+                await _finalize_usage(interaction)
 
             # Send final consolidated response (filtered for production)
             report_start = time.time()
@@ -1274,7 +1269,8 @@ async def _stream_interaction(
                     maybe_score_after_interaction,
                 )
 
-                await maybe_score_after_interaction(walker)
+                if not walker.native_graph_settled:
+                    await maybe_score_after_interaction(walker)
             except Exception:
                 logger.error(
                     "Conversation Health post-turn scoring failed",
@@ -1302,15 +1298,12 @@ async def _stream_interaction(
 
             set_interaction(None)
 
-            # Close interaction
-            await interaction.close_interaction()
-            # Flush deferred saves (interaction and conversation) with error handling
-            await flush_deferred_entities(
-                interaction, walker.conversation, strict=False
-            )
-
-            # Compute usage after flush so all model_call events are present
-            await _finalize_usage(interaction)
+            if not walker.native_graph_settled:
+                await interaction.close_interaction()
+                await flush_deferred_entities(
+                    interaction, walker.conversation, strict=False
+                )
+                await _finalize_usage(interaction)
 
             report_start = time.time()
             report = await walker.get_report()
@@ -1340,7 +1333,8 @@ async def _stream_interaction(
                     maybe_score_after_interaction,
                 )
 
-                await maybe_score_after_interaction(walker)
+                if not walker.native_graph_settled:
+                    await maybe_score_after_interaction(walker)
             except Exception:
                 logger.error(
                     "Conversation Health post-turn scoring failed",

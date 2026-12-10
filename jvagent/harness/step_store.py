@@ -37,6 +37,11 @@ class InteractionStepStore:
             "jv_user_id": getattr(self.interaction, "user_id", None),
             "jv_session_id": getattr(self.interaction, "session_id", None),
         }
+        from jvagent.memory.native_fence import current_native_fence
+
+        fence = current_native_fence()
+        if fence is not None and fence.conversation_id == scope["jv_conversation_id"]:
+            scope["jv_worker_generation"] = str(fence.generation)
         # Export authenticated ingress facts only into the SDK's host-owned
         # registration. Message bodies/metadata cannot grant transport authority.
         from jvagent.tooling.channel_identity import verified_channel_metadata
