@@ -12,7 +12,7 @@ from jvagent.tooling.context import get_tool_visitor
 from . import sync as sync_mod
 from .hooks import HookExecutionContext, call_hook
 from .spec import LeadGenSpec, fields_reference
-from .store import LeadRecord
+from .store import LeadRecord, lead_profile_lock
 from .validators import locale_validator, run_validator
 
 DECLINE_SENTINEL = "decline_value"
@@ -235,14 +235,22 @@ async def maybe_auto_sync(
         profile_data,
         user_id,
         timezone_name=sync_cfg.timezone or "UTC",
+        record=record,
     )
-    if any_success:
-        updated = dict(profile_data)
-        updated[sync_mod.DIGEST_KEY] = sync_mod.compute_digest(profile_data)
-        await record.set_yaml(updated)
+    received = sum(
+        result in {"ok", sync_mod.ACKNOWLEDGED} for result in results.values()
+    )
     status = "no-op"
-    if any_success:
-        status = "stored" if sync_cfg.storage_only else "sync-complete"
+    if received == len(destinations):
+        await record.update_state(
+            {sync_mod.DIGEST_KEY: sync_mod.compute_digest(profile_data)}
+        )
+        if any_success:
+            status = "stored" if sync_cfg.storage_only else "sync-complete"
+    elif sync_mod.RECONCILE in results.values():
+        status = "needs-reconciliation"
+    elif received:
+        status = "partial"
     logger.debug("leadgen sync: status=%s results=%s user=%s", status, results, user_id)
     return {"status": status, "results": results}
 
@@ -740,7 +748,22 @@ async def handle_capture(
     user, interaction = await get_user_and_interaction(visitor)
     if not user or not interaction:
         return json.dumps({"error": "no active interaction"})
+    lock = await lead_profile_lock(user)
+    async with lock:
+        return await _capture_for_caller(
+            action, user, interaction, fields, skill, visitor, kwargs
+        )
 
+
+async def _capture_for_caller(
+    action: "LeadGenAction",
+    user: Any,
+    interaction: Any,
+    fields: Optional[Dict[str, Any]],
+    skill: Optional[str],
+    visitor: Any,
+    kwargs: dict[str, Any],
+) -> str:
     raw_fields: Dict[str, Any] = dict(fields or {})
     kwargs.pop("ask_next", None)
     raw_fields.pop("ask_next", None)
@@ -965,6 +988,12 @@ async def handle_capture(
                 "Confirm that the details were saved. This receipt covers storage only. "
                 "A team hand-off, notification and future follow-up are unconfirmed.",
             )
+        elif sync_result.get("status") in {"partial", "needs-reconciliation"}:
+            attach_reply_directives(
+                result,
+                "Confirm that the details were saved locally. The hand-off is unconfirmed. "
+                "Give no assurance that the team received the request or will follow up.",
+            )
         elif not result.get("missing_fields"):
             # Required fields are complete but the hand-off did not run. Say it
             # is saved and not sent; never let the reply claim otherwise.
@@ -979,11 +1008,14 @@ async def handle_capture(
                 ),
             )
 
-        if spec.handlers.on_sync:
+        if spec.handlers.on_sync and sync_result.get("status") in {
+            "sync-complete",
+            "stored",
+        }:
             ctx = HookExecutionContext(
                 spec=spec,
                 record=record,
-                profile_data=profile_data,
+                profile_data=record.get_yaml(),
                 fields=validated,
                 visitor=visitor,
                 user=user,
@@ -1084,14 +1116,16 @@ async def handle_sync(
         return json.dumps({"error": "no user found"})
 
     spec = merge_spec_with_action_defaults(action, resolve_spec(action, skill))
-    record = await LeadRecord.get_or_create_for_user(
-        user, required_fields=spec.get_required_fields()
-    )
-    profile_data = record.get_yaml() or {}
-    if not profile_data:
-        return json.dumps({"status": "no-op", "reason": "profile empty"})
+    lock = await lead_profile_lock(user)
+    async with lock:
+        record = await LeadRecord.get_or_create_for_user(
+            user, required_fields=spec.get_required_fields()
+        )
+        profile_data = record.get_yaml() or {}
+        if not profile_data:
+            return json.dumps({"status": "no-op", "reason": "profile empty"})
 
-    sync_result = await maybe_auto_sync(
-        action, spec, record, profile_data, user.user_id, force=True
-    )
+        sync_result = await maybe_auto_sync(
+            action, spec, record, profile_data, user.user_id, force=True
+        )
     return json.dumps(sync_result)

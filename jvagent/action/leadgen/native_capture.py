@@ -13,11 +13,10 @@ from jvagent.harness.mutation_tools import (
     NativeMutationTool,
     require_mutation_effect,
 )
-from jvagent.memory.lock_manager import get_user_lock_manager
 
 from . import engine, native_storage, sync
 from .spec import LeadGenSpec
-from .store import LeadRecord
+from .store import LeadRecord, lead_profile_lock
 
 if TYPE_CHECKING:
     from .leadgen_action import LeadGenAction
@@ -121,7 +120,7 @@ def local_capture_tool(action: "LeadGenAction") -> LocalLeadCaptureTool:
             )
         user, interaction = await _capture_owner(visitor)
         require_mutation_effect()
-        lock = await get_user_lock_manager().acquire(f"native-lead-capture:{user.id}")
+        lock = await lead_profile_lock(user)
         async with lock:
             record = await LeadRecord.get_or_create_for_user(
                 user, spec.get_required_fields()
@@ -313,13 +312,27 @@ async def scoped_capture_tool(action: "LeadGenAction") -> ScopedLeadCaptureTool:
                     validated.setdefault("phone", user.user_id)
                 if user.name:
                     validated.setdefault("name", user.name)
-        lock = await get_user_lock_manager().acquire(f"native-lead-capture:{user.id}")
+        lock = await lead_profile_lock(user)
         async with lock:
             current = await LeadRecord.get_for_user(user)
             profile = current.get_yaml() if current is not None else {}
             updates = engine.apply_merge_fields(validated, profile, spec.merge_fields())
             expected = {**profile, **updates}
             data = native_storage.file_payload(spec, expected)
+            if (
+                data is not None
+                and current is not None
+                and sync.has_unconfirmed_destination(
+                    current.get_sync_receipts(), "leadfile"
+                )
+            ):
+                return json.dumps(
+                    {
+                        "status": "needs-reconciliation",
+                        "fields_saved": [],
+                        "message": "Review the previous lead storage outcome before saving changes.",
+                    }
+                )
             receipt = _scoped_receipt(spec, user.id, interaction.id, fields, expected)
             record = await LeadRecord.get_or_create_for_user(
                 user, spec.get_required_fields()

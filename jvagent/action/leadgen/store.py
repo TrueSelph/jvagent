@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -10,6 +11,8 @@ from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Optional
 
 from jvspatial.core import Node
 from jvspatial.core.annotations import attribute, compound_index
+
+from jvagent.memory.lock_manager import get_user_lock_manager
 
 if TYPE_CHECKING:
     from jvagent.memory.user import User
@@ -20,6 +23,14 @@ logger = logging.getLogger(__name__)
 #: names. A record created without an explicit list carries no required fields.
 DEFAULT_REQUIRED_FIELDS: List[str] = []
 _NATIVE_RECEIPT_KEY = "_leadgen_native_capture_receipt"
+_SYNC_RECEIPTS_KEY = "_leadgen_destination_receipts"
+_PRIVATE_FRONTMATTER = (_NATIVE_RECEIPT_KEY, _SYNC_RECEIPTS_KEY)
+
+
+async def lead_profile_lock(user: User) -> asyncio.Lock:
+    return await get_user_lock_manager().acquire(
+        f"lead-profile:{getattr(user, 'id', user.user_id)}"
+    )
 
 
 @compound_index(
@@ -103,8 +114,18 @@ class LeadRecord(Node):
 
     def get_yaml(self) -> Dict[str, Any]:
         data = self._load_frontmatter()
-        data.pop(_NATIVE_RECEIPT_KEY, None)
+        for key in _PRIVATE_FRONTMATTER:
+            data.pop(key, None)
         return data
+
+    def get_sync_receipts(self) -> Any:
+        return self._load_frontmatter().get(_SYNC_RECEIPTS_KEY, {})
+
+    async def set_sync_receipts(self, receipts: dict[str, dict[str, str]]) -> None:
+        data = self._load_frontmatter()
+        data[_SYNC_RECEIPTS_KEY] = receipts
+        self.yaml_frontmatter = json.dumps(data, indent=2, default=str)
+        await self.save()
 
     def get_native_capture_receipt(self) -> Optional[str]:
         data = self._load_frontmatter()
@@ -116,10 +137,13 @@ class LeadRecord(Node):
         return receipt
 
     async def set_yaml(self, data: Dict[str, Any]) -> None:
-        data = {key: value for key, value in data.items() if key != _NATIVE_RECEIPT_KEY}
+        data = {
+            key: value for key, value in data.items() if key not in _PRIVATE_FRONTMATTER
+        }
         current = self._load_frontmatter()
-        if _NATIVE_RECEIPT_KEY in current:
-            data[_NATIVE_RECEIPT_KEY] = current[_NATIVE_RECEIPT_KEY]
+        for key in _PRIVATE_FRONTMATTER:
+            if key in current:
+                data[key] = current[key]
         self.yaml_frontmatter = json.dumps(data, indent=2, default=str)
         self.last_updated = datetime.now(timezone.utc)
         await self.save()
@@ -170,7 +194,7 @@ class LeadRecord(Node):
         current = self._load_frontmatter()
         changed = False
         for key, value in updates.items():
-            if key == _NATIVE_RECEIPT_KEY:
+            if key in _PRIVATE_FRONTMATTER:
                 continue
             if key.startswith("_"):
                 current[key] = value

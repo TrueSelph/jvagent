@@ -17,7 +17,7 @@ Declare in `leadgen.handlers`:
 |---------|------|-----------|
 | `post_capture` | After validation, before save | `def fn(ctx) -> ctx` |
 | `qualify` | Before save/sync | `def fn(ctx) -> ctx` — call `ctx.block_sync(reason)` to skip sync |
-| `on_sync` | After auto-sync | `def fn(ctx) -> ctx` |
+| `on_sync` | After a new auto-sync acknowledgement completes the destination set | `def fn(ctx) -> ctx` |
 
 `ctx` provides: `spec`, `record`, `profile_data`, `fields`, `user`, `visitor`, `extra`.
 

@@ -1,6 +1,7 @@
 """MCPAction: gateway action that fulfills natural language commands via MCP servers."""
 
 import fnmatch
+import hashlib
 import json
 import logging
 import os
@@ -915,6 +916,48 @@ class MCPAction(Action):
     def get_server_names(self) -> List[str]:
         """Return configured MCP server names."""
         return list(self._servers_by_name.keys())
+
+    def get_destination_binding(self, server_name: str) -> str | None:
+        """Bind an effect receipt to its enabled route without exposing configuration."""
+        entry = self._servers_by_name.get(server_name)
+        if entry is None or not entry.enabled:
+            return None
+        declared = next(
+            (
+                raw
+                for raw in self.servers
+                if isinstance(raw, dict)
+                and (raw.get("name") or "").strip() == server_name
+            ),
+            None,
+        )
+        if declared is None:
+            return None
+        route = {key: declared.get(key) for key in ("url", "args", "env", "auth")}
+        route.update(
+            transport=entry.transport,
+            command="jvspatial-fs" if entry.use_jvfs else entry.base_command,
+        )
+        if entry.sandbox_mode:
+            route.update(
+                files_root=entry.files_root,
+                agent=entry.sandbox_agent_id,
+                user_scoped=entry.sandbox_user_scoped,
+                default_user=entry.default_sandbox_user,
+                jvfs=entry.use_jvfs,
+            )
+        if entry.use_jvfs:
+            from jvspatial.env import env
+
+            for key in (
+                "JVSPATIAL_FILE_STORAGE_PROVIDER",
+                "JVSPATIAL_S3_BUCKET_NAME",
+                "JVSPATIAL_S3_REGION",
+                "JVSPATIAL_S3_ENDPOINT_URL",
+            ):
+                route[key] = env(key)
+        payload = json.dumps(route, sort_keys=True, separators=(",", ":"), default=str)
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
     def uses_caller_scoped_jvfs(self, server_name: str) -> bool:
         """Whether the registered server uses our per-user storage protocol."""

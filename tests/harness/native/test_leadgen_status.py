@@ -278,14 +278,19 @@ async def test_interrupted_local_capture_recovers_only_its_own_durable_write(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "skill_name, verified_sender",
-    [("product_inquiry_leads", True), ("example_leadgen", False)],
+    "skill_name, verified_sender, pending_legacy",
+    [
+        ("product_inquiry_leads", True, False),
+        ("example_leadgen", False, False),
+        ("product_inquiry_leads", True, True),
+    ],
 )
 async def test_scoped_capture_uses_stock_skill_and_requires_file_readback(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     skill_name: str,
     verified_sender: bool,
+    pending_legacy: bool,
 ) -> None:
     from datetime import datetime, timezone
     from unittest.mock import AsyncMock
@@ -293,7 +298,7 @@ async def test_scoped_capture_uses_stock_skill_and_requires_file_readback(
     import yaml
     from jvspatial.storage.interfaces.local import LocalFileInterface
 
-    from jvagent.action.leadgen import native_storage
+    from jvagent.action.leadgen import native_storage, sync
     from jvagent.action.mcp.mcp_action import MCPAction
     from jvagent.core.app import App
     from jvagent.harness.effect_recovery import inspect_effect_recovery
@@ -334,6 +339,21 @@ async def test_scoped_capture_uses_stock_skill_and_requires_file_readback(
     user = await User.create(
         user_id="12025550101", name="Avery Vale", memory_id="memory"
     )
+    previous = {"name": "Avery Vale"}
+    if pending_legacy:
+        old_record = await LeadRecord.get_or_create_for_user(user)
+        await old_record.set_yaml(previous)
+        await old_record.set_sync_receipts(
+            {
+                "a"
+                * 64: {
+                    "connector": "leadfile",
+                    "profile": sync.compute_digest(previous),
+                    "request": "b" * 64,
+                    "status": "pending",
+                }
+            }
+        )
     conv = await Conversation.create(user_id=user.user_id, session_id="session")
     await user.connect(conv, direction="out")
     turn = await conv.add_interaction(
@@ -366,8 +386,17 @@ async def test_scoped_capture_uses_stock_skill_and_requires_file_readback(
     if not verified_sender:
         fields.update(full_name="Robin Vale", email="robin@example.invalid")
     args = {"fields": fields, "skill": native_name}
+    observed = []
 
     def respond(messages: Any, info: Any) -> ModelResponse:
+        for message in messages:
+            for part in message.parts:
+                if (
+                    isinstance(part, ToolReturnPart)
+                    and part.tool_name == "leadgen__capture"
+                ):
+                    observed.append(json.loads(part.content))
+                    return ModelResponse(parts=[TextPart("Checked")])
         assert "leadgen__capture" in {t.name for t in info.function_tools}
         return ModelResponse(
             parts=[ToolCallPart("leadgen__capture", args, tool_call_id="capture")]
@@ -398,6 +427,17 @@ async def test_scoped_capture_uses_stock_skill_and_requires_file_readback(
         instructions="Capture",
         conversation_id=conv.session_id,
     )
+    if pending_legacy:
+        with bind_dispatch_context(visitor):
+            await sdk.run(
+                turn.utterance, run_id="lead-file", conversation_id=conv.session_id
+            )
+        profile = await LeadRecord.get_for_user(user)
+        assert profile and profile.get_yaml() == previous
+        assert observed[0]["status"] == "needs-reconciliation"
+        assert observed[0]["fields_saved"] == []
+        assert not list(fixture.root_dir.rglob("lead.json"))
+        return
     with bind_dispatch_context(visitor), pytest.raises(asyncio.CancelledError):
         await sdk.run(
             turn.utterance, run_id="lead-file", conversation_id=conv.session_id

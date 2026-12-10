@@ -207,3 +207,29 @@ Invalid or policy-rejected cards are withheld. See
 `jvagent/action/response/components.py`,
 `tests/action/ui/test_native_presentation.py` and
 `tests/harness/native/test_reply_replay.py`.
+
+## LeadGen destination acknowledgements
+
+The two-destination compatibility control previously returned `sync-complete`
+after one connector acknowledged and the other was unavailable. The Action now
+persists a caller-scoped intent before each write and an acknowledgement after
+the connector confirms it. The aggregate digest and `on_sync` hook wait for
+every configured destination. A retry can reach a previously unavailable
+connector without resending to one that already acknowledged the same profile
+and route. See `jvagent/action/leadgen/sync.py:124`,
+`jvagent/action/leadgen/store.py:124` and `jvagent/action/leadgen/engine.py:232`.
+
+The graph-backed integration test ran two bundled filesystem MCP subprocesses.
+It verified partial delivery with one connector enabled, completion after a
+gateway replacement registered the second connector, and exact caller-file
+readback. The original file retained its bytes and modification time. Rebinding
+the same connector names to a new local storage root required fresh receipts.
+Timeout, cancellation and malformed-response regressions preserved the pending
+intent and prevented a resend. The stock native file tool also refused to write
+over a pending compatibility receipt. See
+`tests/action/leadgen/test_sync_receipts.py:211` and
+`tests/harness/native/test_leadgen_status.py:279`.
+
+The qualified receipt covers MCP acknowledgement. The bundled filesystem scope
+also verifies file bytes. Hosted destination delivery, operator resolution of
+an unknown outcome and native cross-worker effect fencing remain release gates.

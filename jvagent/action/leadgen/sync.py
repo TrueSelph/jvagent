@@ -7,13 +7,22 @@ import json
 import logging
 import re
 from datetime import datetime, timezone, tzinfo
-from typing import Any, Dict, List, Optional, Tuple
+from functools import partial
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from jvspatial import flush_deferred_entities
+
+if TYPE_CHECKING:
+    from .store import LeadRecord
 
 logger = logging.getLogger(__name__)
 
 DIGEST_KEY = "_leadgen_sync_digest"
 LEGACY_DIGEST_KEY = "_lead_sync_mcp_DIGEST"
+ACKNOWLEDGED = "previously acknowledged"
+RECONCILE = "unconfirmed: destination requires reconciliation"
+MarkWrite = Callable[[str, Dict[str, Any]], Awaitable[None]]
 
 
 def _now_in_timezone(tz_name: str = "UTC") -> str:
@@ -120,14 +129,42 @@ async def sync_to_destinations(
     user_id: str,
     *,
     timezone_name: str = "UTC",
+    record: LeadRecord | None = None,
 ) -> Tuple[Dict[str, str], bool]:
     if not destinations:
         return {}, False
 
     digest = compute_digest(profile_data)
-    last_digest = get_stored_digest(profile_data)
-    if digest == last_digest:
+    stored = record.get_sync_receipts() if record is not None else {}
+    if stored == {} and digest == get_stored_digest(profile_data):
+        # Old stamps may mean some destination acknowledged. Preserve replay
+        # suppression without treating them as per-destination evidence.
         return {"_digest": "unchanged"}, False
+    if not _valid_receipts(stored):
+        return {"_receipt": RECONCILE}, False
+    receipts: dict[str, dict[str, str]] = dict(stored or {})
+
+    async def save_receipts() -> None:
+        if record is None:
+            return
+        await record.set_sync_receipts(receipts)
+        await flush_deferred_entities(record, strict=True)
+
+    async def mark_started(
+        key: str, connector: str, tool: str, arguments: dict[str, Any]
+    ) -> None:
+        if record is None:
+            return
+        request = json.dumps(
+            [tool, arguments], sort_keys=True, separators=(",", ":"), default=str
+        )
+        receipts[key] = {
+            "connector": connector,
+            "profile": digest,
+            "request": hashlib.sha256(request.encode("utf-8")).hexdigest(),
+            "status": "pending",
+        }
+        await save_receipts()
 
     # Resolve the MCP gateway once. A missing/disabled MCPAction, or a
     # destination that names an unregistered server, degrades to a graceful
@@ -144,37 +181,73 @@ async def sync_to_destinations(
         except Exception as exc:  # noqa: BLE001
             logger.debug("leadgen sync: ensure_servers failed: %s", exc)
     configured = set(mcp_action.get_server_names()) if mcp_action else set()
+    from jvagent.action.mcp.mcp_action import MCPAction
 
     results: Dict[str, str] = {}
     any_success = False
 
-    for entry in destinations:
+    for index, entry in enumerate(destinations, start=1):
         server_name = (entry.get("server") or "").strip()
+        label = server_name or f"destination {index}"
+        while label in results:
+            label += f" ({index})"
         if not server_name:
+            results[label] = "skipped: connector name missing"
             continue
         mode = (entry.get("mode") or "mcp").strip().lower()
         if mode != "mcp":
-            results[server_name] = f"Unknown mode '{mode}'"
+            results[label] = "skipped: unsupported destination mode"
             continue
-        if server_name not in configured:
+        gateway_binding = (
+            mcp_action.get_destination_binding(server_name)
+            if isinstance(mcp_action, MCPAction)
+            else server_name if server_name in configured else None
+        )
+        binding = json.dumps(
+            [gateway_binding, entry, timezone_name],
+            sort_keys=True,
+            separators=(",", ":"),
+            default=str,
+        )
+        key = hashlib.sha256(binding.encode("utf-8")).hexdigest()
+        receipt = receipts.get(key)
+        if (
+            receipt
+            and receipt["status"] == "acknowledged"
+            and receipt["profile"] == digest
+        ):
+            results[label] = ACKNOWLEDGED
+            continue
+        if _pending(receipts, server_name):
+            results[label] = RECONCILE
+            continue
+        if gateway_binding is None:
             logger.debug(
                 "leadgen sync: server=%s not configured (configured=%s); skipping",
                 server_name,
                 sorted(configured),
             )
-            results[server_name] = "skipped: connector not configured"
+            results[label] = "skipped: connector not configured"
             continue
+
         ok, msg = await _sync_mcp(
             mcp_action,
             entry,
             profile_data,
             user_id,
             timezone_name=timezone_name,
+            mark_started=partial(mark_started, key, server_name),
         )
-        results[server_name] = "ok" if ok else msg
         if ok:
+            if record is not None:
+                receipts[key] = {**receipts[key], "status": "acknowledged"}
+                await save_receipts()
+            results[label] = "ok"
             any_success = True
         else:
+            results[label] = (
+                RECONCILE if receipts.get(key, {}).get("status") == "pending" else msg
+            )
             logger.warning(
                 "leadgen sync: destination=%s failed user=%s: %s",
                 server_name,
@@ -185,6 +258,47 @@ async def sync_to_destinations(
     return results, any_success
 
 
+def has_unconfirmed_destination(receipts: Any, connector: str) -> bool:
+    return not _valid_receipts(receipts) or _pending(receipts, connector)
+
+
+def _pending(receipts: dict[str, dict[str, str]], connector: str) -> bool:
+    return any(
+        item["status"] == "pending" and item["connector"] == connector
+        for item in receipts.values()
+    )
+
+
+def _valid_receipts(value: Any) -> bool:
+    return isinstance(value, dict) and all(
+        isinstance(key, str)
+        and bool(re.fullmatch(r"[0-9a-f]{64}", key))
+        and isinstance(receipt, dict)
+        and isinstance(receipt.get("connector"), str)
+        and bool(receipt["connector"])
+        and isinstance(receipt.get("profile"), str)
+        and bool(re.fullmatch(r"[0-9a-f]{64}", receipt["profile"]))
+        and isinstance(receipt.get("request"), str)
+        and bool(re.fullmatch(r"[0-9a-f]{64}", receipt["request"]))
+        and receipt.get("status") in ("pending", "acknowledged")
+        for key, receipt in value.items()
+    )
+
+
+async def _no_receipt(tool: str, arguments: Dict[str, Any]) -> None:
+    pass
+
+
+def _write_acknowledged(result: Any) -> bool:
+    if isinstance(result, dict):
+        return result.get("isError", result.get("is_error")) is False and isinstance(
+            result.get("content"), list
+        )
+    return getattr(
+        result, "isError", getattr(result, "is_error", None)
+    ) is False and isinstance(getattr(result, "content", None), list)
+
+
 async def _sync_mcp(
     mcp_action: Any,
     entry: Dict[str, Any],
@@ -192,6 +306,7 @@ async def _sync_mcp(
     uid: str,
     *,
     timezone_name: str = "UTC",
+    mark_started: MarkWrite = _no_receipt,
 ) -> Tuple[bool, str]:
     server_name = (entry.get("server") or "").strip()
     tool_name = (entry.get("tool") or "").strip()
@@ -235,38 +350,40 @@ async def _sync_mcp(
             upsert_key,
             profile_data,
             uid,
+            mark_started=mark_started,
         )
         return ok, msg
 
-    try:
-        from jvagent.action.mcp.mcp_action import MCPAction, normalize_call_result
+    from jvagent.action.mcp.mcp_action import MCPAction, normalize_call_result
 
-        expected = None
-        if (
-            isinstance(mcp_action, MCPAction)
-            and tool_name == "write_file"
-            and mcp_action.uses_caller_scoped_jvfs(server_name)
-        ):
-            content = resolved_args.get("content")
-            if not isinstance(content, str):
-                return False, "Bundled filesystem lead writes require text content"
-            expected = "sha256:" + hashlib.sha256(content.encode("utf-8")).hexdigest()
-            resolved_args = {**resolved_args, "verify": True}
+    expected = None
+    if (
+        isinstance(mcp_action, MCPAction)
+        and tool_name == "write_file"
+        and mcp_action.uses_caller_scoped_jvfs(server_name)
+    ):
+        content = resolved_args.get("content")
+        if not isinstance(content, str):
+            return False, "Bundled filesystem lead writes require text content"
+        expected = "sha256:" + hashlib.sha256(content.encode("utf-8")).hexdigest()
+        resolved_args = {**resolved_args, "verify": True}
+    await mark_started(tool_name, resolved_args)
+    try:
         call_result = await client.call_tool(tool_name, resolved_args)
 
         norm = normalize_call_result(call_result, tool_name)
         if expected is not None and (norm.is_error or norm.text != expected):
             return False, "Stored lead file could not be verified"
-        if norm.is_error:
-            return False, f"MCP error: {norm.text}"
+        if not _write_acknowledged(call_result):
+            return False, "MCP write was not acknowledged"
         return True, "ok"
-    except Exception as exc:
+    except Exception:
         import traceback
 
         logger.error(
             "sync_mcp %s.%s failed:\n%s", server_name, tool_name, traceback.format_exc()
         )
-        return False, f"Exception: {exc}"
+        return False, "MCP write did not return a receipt"
 
 
 async def _sync_mcp_upsert(
@@ -279,6 +396,8 @@ async def _sync_mcp_upsert(
     upsert_key: str,
     profile_data: Dict[str, Any],
     uid: str,
+    *,
+    mark_started: MarkWrite,
 ) -> Tuple[bool, str]:
     """Append-or-update any MCP destination keyed by upsert_key (e.g. user_id).
 
@@ -334,29 +453,33 @@ async def _sync_mcp_upsert(
     if not rows or (len(rows) == 1 and all(not cell for cell in rows[0])):
         header = _extract_header(raw_args)
         if header:
-            await _write_header(client, write_tool, resolved_args, header)
+            if not await _write_header(
+                client, write_tool, resolved_args, header, mark_started
+            ):
+                return False, "MCP header write was not acknowledged"
             # Re-read after writing header so match_ctx has the right row count.
             try:
                 read_result = await client.call_tool(read_tool, read_args)
                 norm = normalize_call_result(read_result, read_tool)
-                if not norm.is_error:
-                    response_text = norm.text
+                if norm.is_error:
+                    return False, "MCP read after the header write failed"
+                response_text = norm.text
             except Exception:
-                pass
+                return False, "MCP read after the header write failed"
 
     match_ctx = _search_for_key(response_text, upsert_key, key_value)
     if match_ctx is None:
+        await mark_started(append_tool, resolved_args)
         try:
             call_result = await client.call_tool(append_tool, resolved_args)
-            norm = normalize_call_result(call_result, append_tool)
-            if norm.is_error:
-                return False, f"upsert append error: {norm.text}"
+            if not _write_acknowledged(call_result):
+                return False, "MCP append was not acknowledged"
             return True, "ok"
-        except Exception as exc:
+        except Exception:
             import traceback
 
             logger.error("upsert append failed:\n%s", traceback.format_exc())
-            return False, f"upsert append exception: {exc}"
+            return False, "MCP append did not return a receipt"
 
     write_args = dict(resolved_args)
     write_args.update(match_ctx)
@@ -367,17 +490,17 @@ async def _sync_mcp_upsert(
     if "oldText" in match_ctx and "newText" not in match_ctx:
         write_args["newText"] = resolved_args.get("textToAppend", "").strip()
 
+    await mark_started(write_tool, write_args)
     try:
         write_result = await client.call_tool(write_tool, write_args)
-        norm = normalize_call_result(write_result, write_tool)
-        if norm.is_error:
-            return False, f"upsert write error: {norm.text}"
+        if not _write_acknowledged(write_result):
+            return False, "MCP update was not acknowledged"
         return True, "updated"
-    except Exception as exc:
+    except Exception:
         import traceback
 
         logger.error("upsert write failed:\n%s", traceback.format_exc())
-        return False, f"upsert write exception: {exc}"
+        return False, "MCP update did not return a receipt"
 
 
 def _search_for_key(text: str, key: str, value: str) -> Optional[Dict[str, Any]]:
@@ -524,7 +647,8 @@ async def _write_header(
     write_tool: str,
     resolved_args: Dict[str, Any],
     header: List[str],
-) -> None:
+    mark_started: MarkWrite,
+) -> bool:
     """Write a header row to the sheet."""
 
     sheet_range = resolved_args.get("range", "Sheet1!A1")
@@ -538,7 +662,9 @@ async def _write_header(
         "values": [header],
         "valueInputOption": resolved_args.get("valueInputOption", "RAW"),
     }
+    await mark_started(write_tool, header_args)
     try:
-        await client.call_tool(write_tool, header_args)
-    except Exception as exc:
-        logger.warning("upsert: failed to write header row: %s", exc)
+        return _write_acknowledged(await client.call_tool(write_tool, header_args))
+    except Exception:
+        logger.warning("upsert: failed to write header row", exc_info=True)
+        return False

@@ -162,3 +162,16 @@ so non-CRM agents are not gated on `full_name` / `phone` / `email`.
 > Internal, underscore-prefixed keys (e.g. the stored sync digest) are excluded
 > from every template and from the change-detection digest, so they never sync out
 > and unchanged profiles are not re-synced.
+
+Each configured destination needs its own MCP write acknowledgement before
+capture reports `sync-complete` or `stored`. A later sync skips acknowledgements
+for the same profile, destination declaration and enabled MCP route. It can try connectors that
+were unavailable before dispatch. Once a write is dispatched, a timeout,
+cancellation or missing acknowledgement leaves an intent for reconciliation.
+The tool reports `needs-reconciliation` and holds later writes to that connector.
+The stored intent includes hashes of the declaration, profile and last write
+request. Verify the write with the destination operator before resuming it.
+Older aggregate digests still suppress a repeat of an unchanged profile.
+See `jvagent/action/leadgen/sync.py:124`,
+`jvagent/action/leadgen/engine.py:232` and
+`jvagent/action/mcp/mcp_action.py:920`.
