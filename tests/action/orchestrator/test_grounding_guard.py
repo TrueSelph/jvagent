@@ -61,6 +61,40 @@ def _orchestrator():
     return OrchestratorInteractAction()
 
 
+def test_handoff_in_observations_only_on_first_complete():
+    """Already-stated must not arm the sales-sentence guard."""
+    ex = _orchestrator()
+    assert ex._handoff_in_observations(
+        [{"observation": '{"directive": "Hand-off is complete."}'}]
+    )
+    assert not ex._handoff_in_observations(
+        [
+            {
+                "observation": (
+                    "Do not repeat the hand-off sentence. Briefly acknowledge "
+                    "the detail just captured."
+                )
+            }
+        ]
+    )
+    assert not ex._handoff_in_observations([])
+    assert not ex._handoff_in_observations(
+        [{"observation": '{"directive": "Hand-off already stated."}'}]
+    )
+
+
+def test_already_stated_capture_disarms_an_earlier_complete_observation():
+    """A sync observation earlier in the turn must not re-arm the guard."""
+    ex = _orchestrator()
+    observations = [
+        {"observation": '{"directive": "Hand-off is complete."}'},
+        {"observation": '{"directive": "Hand-off already stated."}'},
+    ]
+    assert not ex._handoff_in_observations(observations)
+    # The first-hand-off turn (no already-stated marker) still arms it.
+    assert ex._handoff_in_observations(observations[:1])
+
+
 def test_guard_fires_only_when_no_substantive_tool_ran():
     ex = _orchestrator()
     claim = "Yes, that was retrieved from the knowledge base."
@@ -198,6 +232,28 @@ def test_guard_wires_specifics_into_the_loop():
     )
 
 
+def test_guard_keys_scope_the_recheck_to_grounding():
+    """The post-hard-stop re-check is grounding-only.
+
+    That path has no deflection budget, so a missing hand-off sentence must not
+    replace a usable answer with the generic stop. The normal final/reply egress
+    still applies every guard, because it can deflect and retry.
+    """
+    ex = _orchestrator()
+    answer = "The workshop was about marketing."
+    assert ex._grounding_deflection(answer, 0, "", handoff_required=True) is not None
+    assert (
+        ex._grounding_deflection(
+            answer,
+            0,
+            "",
+            handoff_required=True,
+            guard_keys=("grounding.verified_claims",),
+        )
+        is None
+    )
+
+
 def test_corpus_includes_history_and_observations():
     ex = _orchestrator()
     corpus = ex._grounding_corpus(
@@ -207,6 +263,20 @@ def test_corpus_includes_history_and_observations():
     )
     assert "WE3A Conference" in corpus
     assert "2019" in corpus
+
+
+def test_configured_agent_identity_is_grounded():
+    ex = _orchestrator()
+    identity = 'IDENTITY: You are "Orchestrator Agent", a helpful assistant.'
+    corpus = ex._grounding_corpus("Who are you?", [], [], identity_section=identity)
+
+    assert identity in corpus
+    assert (
+        ex._grounding_deflection(
+            "I'm your Orchestrator Agent, here to help.", 0, corpus
+        )
+        is None
+    )
 
 
 # --- the WIRING, not just the helper ----------------------------------------

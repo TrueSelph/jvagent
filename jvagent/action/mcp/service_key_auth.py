@@ -23,7 +23,7 @@ import os
 import time
 from typing import AsyncGenerator
 
-import httpx
+import httpx2 as httpx
 
 from jvagent.action.mcp.redirect_trust import (
     is_trusted_url,
@@ -127,21 +127,18 @@ def build_service_key_client(
     )
     auth = ServiceKeyAuth(resolved_key, resolved_user, resolved_ws)
     trusted = origin_of(mcp_url)
+    if trusted is None:
+        raise ValueError(
+            "MCP service-key auth requires an absolute HTTP(S) resource URL"
+        )
 
     async def _ensure_service_key(request: httpx.Request) -> None:
         # Custom X-Integral-* headers are NOT stripped by httpx on cross-origin
         # redirects. Only re-sign for the configured MCP origin; strip secrets
         # and refuse to attach them on any other hop.
         url = str(request.url)
-        if trusted is not None and not is_trusted_url(url, trusted):
+        if not is_trusted_url(url, trusted):
             strip_service_key_headers(request)
-            return
-        if "x-integral-service-key" in request.headers:
-            if trusted is None or is_trusted_url(url, trusted):
-                return
-            strip_service_key_headers(request)
-            return
-        if trusted is None:
             return
         auth.apply_auth(request)
 

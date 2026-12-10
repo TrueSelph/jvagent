@@ -173,12 +173,7 @@ reports where the visitor actually is, and the app forwards it on each turn as
 **Privacy:** query strings and hashes are deliberately dropped — they routinely
 carry emails, tokens and order ids — and the referrer is reduced to its origin.
 
-`visitor.data` is never surfaced to the model on its own, so the core
-[`jvagent/page_context`](../jvagent/action/page_context/) action renders this as
-one factual line and contributes it as an **orchestration-scoped** parameter.
-That scope matters: response-scoped parameters shape the responder, and the
-Orchestrator's literal `reply` path can skip that compose entirely, so the model
-would never see them while reasoning. Enable it on the agent:
+The enabled `jvagent/page_context` Action renders one factual line when it visits the interaction. On native turns the SDK receives this line as user content alongside the utterance and any admitted attachments. On legacy turns the Action contributes an orchestration-scoped parameter. A disabled Action contributes no page facts for the current turn. Earlier turns follow the conversation’s history policy. See `jvagent/action/page_context/page_context_interact_action.py:112` and `jvagent/action/native_harness/native_harness_action.py:424`.
 
 ```yaml
 - action: jvagent/page_context
@@ -313,8 +308,8 @@ interact stream plus a small public surface:
 
 | Endpoint | Auth | Purpose |
 |---|---|---|
-| `POST /api/agents/{id}/interact` | session-token per mode | Streaming chat (SSE). |
-| `POST /api/agents/{id}/interact/session/open` | — | Create/resume web session + mint token (no utterance). |
+| `POST /api/agents/{id}/interact` | bearer/session token on native resume; legacy per mode | Streaming chat (SSE). |
+| `POST /api/agents/{id}/interact/session/open` | bearer or session token on resume | Create/resume web session + mint token (no utterance). |
 | `POST /api/agents/{id}/interact/session/refresh` | — | Renew the session token. |
 | `GET  /api/agents/{id}/profile` | none | Agent avatar + name + description (public branding). |
 | `POST /api/agents/{id}/voice/stt` | **X-Session-Token required** | Transcribe a base64 clip, batch (reuses `BaseSTTAction`). |
@@ -335,6 +330,21 @@ branding, served read-only. New public routes live in the interact package
 [`upload_endpoints.py`](../jvagent/action/interact/upload_endpoints.py),
 [`avatar_endpoints.py`](../jvagent/action/interact/avatar_endpoints.py)) and reuse
 its rate limiter + session-token gate ([`public_gate.py`](../jvagent/action/interact/public_gate.py)).
+
+NativeHarnessAction requires caller proof for existing public sessions regardless
+of the transitional legacy auth mode. Anonymous creation receives a server-issued
+user ID; supplying an existing user ID does not confer ownership. Reopening a
+session sends its capability in `X-Session-Token`, including attachment/voice
+initialization ([client](../jvmessenger/src/app/streaming/session.ts:221),
+[admission](../jvagent/action/interact/session_token.py:450)).
+
+Historical sessions have unbound public ownership. A login JWT for the owner can
+bind one and rotate its capability secret; old capabilities then remain invalid.
+An old anonymous session without owner proof must start a new session. There is no
+automatic promotion of historical tokens or guessing from client user IDs
+([binding](../jvagent/action/interact/session_token.py:604)). Trusted embedding
+hosts retain responsibility for their own caller boundary. Qualification and
+remaining limits are in the [public identity record](../.planning/plans/2026-11-05-public-identity-binding.md).
 
 ### Real-time STT (streaming)
 

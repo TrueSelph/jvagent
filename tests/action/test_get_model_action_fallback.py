@@ -90,3 +90,57 @@ async def test_fallback_skips_disabled_provider(test_db):
 
     # enabled_only is the default in get_action_by_base_class → disabled skipped.
     assert await consumer.get_model_action() is None
+
+
+@pytest.mark.parametrize(
+    "selection", ["missing", "disabled", "wrong_type", "available"]
+)
+async def test_suggestions_respects_explicit_provider(
+    test_db: Any, selection: str
+) -> None:
+    from jvagent.action.suggestions import SuggestionsInteractAction
+
+    class SelectedProviderAction(StubProviderAction):
+        pass
+
+    agent, manager, alternate = await _agent_with_provider()
+    declared = "AbsentProviderAction"
+    if selection in ("disabled", "available"):
+        selected = await SelectedProviderAction.create(
+            namespace="test",
+            label="selected",
+            enabled=selection == "available",
+            agent_id=agent.id,
+        )
+        await manager.connect(selected, direction="both")
+        declared = "SelectedProviderAction"
+    elif selection == "wrong_type":
+        sibling = await PlainConsumerAction.create(
+            namespace="test", label="non_provider", agent_id=agent.id
+        )
+        await manager.connect(sibling, direction="both")
+        declared = "PlainConsumerAction"
+    consumer = SuggestionsInteractAction(
+        agent_id=agent.id, namespace="test", model_action_type=declared
+    )
+    if selection == "available":
+        found = await consumer.get_model_action(required=True)
+        assert (
+            found is not None and found.id == selected.id and found.id != alternate.id
+        )
+    else:
+        assert await consumer.get_model_action() is None
+        with pytest.raises(RuntimeError, match=declared):
+            await consumer.get_model_action(required=True)
+
+
+async def test_unnamed_suggestions_and_legacy_reply_discover_enabled_provider(
+    test_db: Any,
+) -> None:
+    from jvagent.action.reply import ReplyAction
+    from jvagent.action.suggestions import SuggestionsInteractAction
+
+    agent, _, provider = await _agent_with_provider()
+    for consumer in (SuggestionsInteractAction, ReplyAction):
+        found = await consumer(agent_id=agent.id, namespace="test").get_model_action()
+        assert found is not None and found.id == provider.id

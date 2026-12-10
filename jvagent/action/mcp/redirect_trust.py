@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import Optional, Tuple
 from urllib.parse import urlsplit
 
-import httpx
+import httpx2 as httpx
 
 # (scheme_lower, hostname_lower, port)
 Origin = Tuple[str, str, int]
@@ -35,12 +35,15 @@ def origin_of(url: str) -> Optional[Origin]:
     raw = (url or "").strip()
     if not raw:
         return None
-    parts = urlsplit(raw)
-    scheme = (parts.scheme or "").lower()
-    host = (parts.hostname or "").lower()
-    if not scheme or not host:
+    try:
+        parts = urlsplit(raw)
+        scheme = parts.scheme.lower()
+        host = (parts.hostname or "").lower()
+        port = parts.port
+    except ValueError:
         return None
-    port = parts.port
+    if scheme not in {"http", "https"} or not host or parts.username is not None:
+        return None
     if port is None:
         port = 443 if scheme == "https" else 80 if scheme == "http" else 0
     return scheme, host, int(port)
@@ -85,7 +88,7 @@ def make_redirect_validator(trusted: Optional[Origin]):
         baseline = trusted or origin_of(str(response.url))
         if not is_trusted_url(target, baseline):
             raise UntrustedRedirectError(
-                f"Refusing credentialed MCP redirect to untrusted origin: {target}"
+                "Refusing credentialed MCP redirect to untrusted origin"
             )
 
     return _validate_redirect

@@ -17,7 +17,7 @@ Declare in `leadgen.handlers`:
 |---------|------|-----------|
 | `post_capture` | After validation, before save | `def fn(ctx) -> ctx` |
 | `qualify` | Before save/sync | `def fn(ctx) -> ctx` — call `ctx.block_sync(reason)` to skip sync |
-| `on_sync` | After auto-sync | `def fn(ctx) -> ctx` |
+| `on_sync` | After a new auto-sync acknowledgement completes the destination set | `def fn(ctx) -> ctx` |
 
 `ctx` provides: `spec`, `record`, `profile_data`, `fields`, `user`, `visitor`, `extra`.
 
@@ -39,3 +39,10 @@ allowed-tools:
 ```bash
 jvagent skill create-leadgen <namespace/agent> <skill_name>
 ```
+
+## Agent-agnostic tips
+
+- Declare `sync.min_fields` / `require_any` explicitly; core defaults are empty.
+- Override `messages` for non-sales hand-off wording (`handoff_team`, `contact_label`).
+- Set `channel_defaults: {}` when the skill has no contact fields to autofill.
+- Refusals: the model sends the sentinel `decline_value` (any language); do not rely on English phrase lists.

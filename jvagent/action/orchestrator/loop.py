@@ -21,6 +21,9 @@ from jvagent.action.orchestrator.constants import (
     is_untrusted_directive_source,
 )
 from jvagent.action.orchestrator.loop_helpers import (
+    grounding_observations as _grounding_observations,
+)
+from jvagent.action.orchestrator.loop_helpers import (
     salvage_partial_answer as _salvage_partial_answer,
 )
 from jvagent.action.orchestrator.loop_helpers import text_candidate as _text_candidate
@@ -128,14 +131,22 @@ class OrchestratorLoopMixin:
         history: List[Dict[str, str]],
         observations: List[Dict[str, Any]],
         session_context: str = "",
+        identity_section: str = "",
     ) -> str:
         """Everything the agent can legitimately answer from this turn: the user's
-        message, the conversation so far, this turn's tool results — and the
-        SESSION CONTEXT block (ADR-0042), which the harness itself declares
-        authoritative. Without it a correct "it is 2026" read straight from the
-        clock was deflected as an invented year, twice per time question, live.
+        message, the conversation so far, this turn's tool results, the agent's
+        configured identity, and the SESSION CONTEXT block (ADR-0042), which the
+        harness itself declares authoritative. The identity must be included:
+        otherwise a correct first-person answer using the configured agent name
+        is treated as an unsupported claim. Without the session context, a
+        correct "it is 2026" read straight from the clock was deflected as an
+        invented year, twice per time question, live.
         """
-        parts: List[str] = [session_context or "", utterance or ""]
+        parts: List[str] = [
+            identity_section or "",
+            session_context or "",
+            utterance or "",
+        ]
         for message in history or []:
             parts.append(str(message.get("content", "")))
         for obs in observations or []:
@@ -143,8 +154,35 @@ class OrchestratorLoopMixin:
             parts.append(str(obs.get("args", "")))
         return "\n".join(parts)
 
+    @staticmethod
+    def _handoff_in_observations(observations) -> bool:
+        """True only on the first hand-off statement this turn.
+
+        ``Hand-off already stated`` must not arm the sales-sentence guard —
+        follow-up optional captures acknowledge the new detail without
+        restating that the request is with the team. The engine now marks those
+        directives explicitly, so a sync observation earlier in the same turn
+        cannot re-arm the guard against the capture that just ran.
+        """
+        from jvagent.action.leadgen.engine import HANDOFF_ALREADY_STATED_MARKER
+
+        texts = []
+        for obs in observations or ():
+            text = str(obs.get("observation", "") if isinstance(obs, dict) else obs)
+            texts.append(text)
+        # Marker may appear alone on observation ``directive`` (no trailing space).
+        if any(HANDOFF_ALREADY_STATED_MARKER in text for text in texts):
+            return False
+        return any("Hand-off is complete" in text for text in texts)
+
     def _grounding_deflection(
-        self, text: str, substantive_tool_calls: int, corpus: str = "", visitor=None
+        self,
+        text: str,
+        substantive_tool_calls: int,
+        corpus: str = "",
+        visitor=None,
+        handoff_required: bool = False,
+        guard_keys: Optional[Tuple[str, ...]] = None,
     ):
         """Guard observation from any ``enforcement: guard`` parameter in force.
 
@@ -153,6 +191,12 @@ class OrchestratorLoopMixin:
         object that names the detectors proving it. Previously the loop carried
         hardcoded flags beside the rule, so editing the parameter changed the
         prompt and nothing else.
+
+        *guard_keys* limits the check to those parameter keys. The normal final
+        and reply egress call this with no filter and a deflection budget. The
+        post-hard-stop partial-compose calls it ground-only, because that path
+        has no retry: a rule the turn never had a chance to satisfy must not
+        turn an otherwise usable answer into a generic stop.
         """
         from jvagent.action.parameters import (
             ENFORCEMENT_GUARD,
@@ -164,8 +208,11 @@ class OrchestratorLoopMixin:
         context = {
             "substantive_tool_calls": substantive_tool_calls,
             "corpus": corpus,
+            "handoff_required": bool(handoff_required),
         }
         for param in parameters_with_enforcement(pool, ENFORCEMENT_GUARD):
+            if guard_keys is not None and str(param.get("key") or "") not in guard_keys:
+                continue
             for detector in detectors_for(param, ENFORCEMENT_GUARD):
                 try:
                     violation = detector(text, context)
@@ -1039,8 +1086,10 @@ class OrchestratorLoopMixin:
                     state.history,
                     state.observations,
                     str(get_prompt_cache().get("session_context") or ""),
+                    str(get_prompt_cache().get("identity") or ""),
                 ),
                 visitor,
+                handoff_required=self._handoff_in_observations(state.observations),
             )
             if nudge is not None:
                 state.grounding_deflections += 1
@@ -1048,7 +1097,40 @@ class OrchestratorLoopMixin:
                 return TickOutcome.CONTINUE_
         if answer:
             await self._maybe_emit_final(visitor, answer)
+            return TickOutcome.done("final")
+        return await self._finish_empty_final(visitor, state)
+
+    async def _finish_empty_final(
+        self, visitor: "InteractWalker", state: TurnState
+    ) -> TickOutcome:
+        """An empty final is never delivered: nudge once, then clarify.
+
+        The model can stall on contradicting instructions (a directive that
+        forbids the sales sentence while turn context requires it). Deflect once
+        so it composes from the tools' directives; if it stalls again, send the
+        clarify line rather than ending the customer's turn with nothing.
+        """
+        if state.empty_final_deflections < 1:
+            state.empty_final_deflections += 1
+            state.observations.append(self._empty_final_nudge())
+            return TickOutcome.CONTINUE_
+        await self._maybe_emit_final(visitor, self.clarify_text)
         return TickOutcome.done("final")
+
+    @staticmethod
+    def _empty_final_nudge() -> Dict[str, Any]:
+        """Observation telling the model its empty final is not deliverable."""
+        return {
+            "tool": "(guard)",
+            "guard": "empty_final",
+            "args": {},
+            "observation": (
+                "(Your last message was empty and nothing was sent to the "
+                "customer. Compose the reply now from the directive still in "
+                "context: one sentence carrying substance, never an empty "
+                "message.)"
+            ),
+        }
 
     async def _tick_tool(
         self,
@@ -1287,8 +1369,10 @@ class OrchestratorLoopMixin:
                     state.history,
                     state.observations,
                     str(get_prompt_cache().get("session_context") or ""),
+                    str(get_prompt_cache().get("identity") or ""),
                 ),
                 visitor,
+                handoff_required=self._handoff_in_observations(state.observations),
             )
             if nudge is not None:
                 state.grounding_deflections += 1
@@ -1719,6 +1803,25 @@ class OrchestratorLoopMixin:
                 return
             emitted = self._turn_delivered(interaction)
 
+        # A hard stop before gathering anything cannot be repaired by another
+        # model call. Tell the user the turn stopped instead of falling through
+        # to clarify_text, which incorrectly frames a timeout/guard as confusion.
+        if (
+            not emitted
+            and not state.observations
+            and state.ended_via
+            in (
+                "budget",
+                "duration",
+                "no_decision",
+                "repeat_guard",
+                "unknown",
+                BUDGET_EXHAUSTED,
+            )
+        ):
+            await self._notify_unanswered_stop(visitor, state)
+            return
+
         # Budget/time ran out mid-task. Rather than dropping to the generic
         # clarify fallback (which discards the work and misreports the cause),
         # force ONE compose so the user gets the agent's best answer from what
@@ -1736,27 +1839,86 @@ class OrchestratorLoopMixin:
             )
             and state.observations
         ):
-            decision = await self._run_model(
+            await self._finalize_partial_observations(visitor, state)
+
+    async def _finalize_partial_observations(
+        self, visitor: "InteractWalker", state: TurnState
+    ) -> None:
+        """Compose one answer from work gathered before the turn's hard stop.
+
+        The composed answer is grounded again before it is delivered. The tick
+        that stalled was already guarded, and its ``(guard)`` observation (which
+        quotes the rejected claim) is now in the corpus — a naive re-check would
+        treat that claim as verified. Only the loop's own retry notes are
+        excluded from the corpus, so the check still sees what a real tool
+        result or the conversation can support while server-prep rows that carry
+        data stay in.
+
+        This path has no deflection budget, so the re-check is scoped to the
+        grounding rule (``grounding.verified_claims``). A rule the turn never
+        had a chance to satisfy — a missing hand-off sentence, say — must not
+        replace a usable answer with the generic stop.
+
+        When ``grounding_max_deflections`` is ``0`` (the documented disable
+        switch), this re-check is skipped and the composed answer is delivered
+        as before.
+        """
+        decision = await self._run_model(
+            visitor,
+            state.utterance,
+            state.history,
+            [],
+            state.observations,
+            skills_section=state.skills_section,
+            finalize=True,
+            gear=state.last_gear,
+            capabilities_section=state.capabilities_section,
+            parameters_section=state.parameters_section,
+        )
+        answer = _text_candidate(decision) if decision else ""
+        # Finalize must be text-only. Models often ignore STEP LIMIT and emit
+        # another tool call. Never fall through to clarify_text when we
+        # already gathered work.
+        if not answer:
+            answer = _salvage_partial_answer(state.observations)
+        if not answer:
+            await self._notify_unanswered_stop(visitor, state)
+            return
+        if int(self.grounding_max_deflections) > 0:
+            nudge = self._grounding_deflection(
+                answer,
+                state.substantive_tool_calls,
+                self._grounding_corpus(
+                    state.utterance,
+                    state.history,
+                    _grounding_observations(state.observations),
+                    str(get_prompt_cache().get("session_context") or ""),
+                    str(get_prompt_cache().get("identity") or ""),
+                ),
                 visitor,
-                state.utterance,
-                state.history,
-                [],
-                state.observations,
-                skills_section=state.skills_section,
-                finalize=True,
-                gear=state.last_gear,
-                capabilities_section=state.capabilities_section,
-                parameters_section=state.parameters_section,
+                guard_keys=("grounding.verified_claims",),
             )
-            answer = _text_candidate(decision) if decision else ""
-            # Finalize must be text-only. Models often ignore STEP LIMIT and emit
-            # another tool call. Never fall through to clarify_text when we
-            # already gathered work.
-            if not answer:
-                answer = _salvage_partial_answer(state.observations)
-            if answer:
-                await self._maybe_emit_final(visitor, answer)
-                state.ended_via = f"{state.ended_via}_finalized"
+            if nudge is not None:
+                # The hard stop left nothing a grounding guard accepts. Deliver
+                # the honest stop instead of re-shipping the rejected claim.
+                state.observations.append(nudge)
+                await self._notify_unanswered_stop(visitor, state)
+                return
+        await self._maybe_emit_final(visitor, answer)
+        state.ended_via = f"{state.ended_via}_finalized"
+
+    async def _notify_unanswered_stop(
+        self, visitor: "InteractWalker", state: TurnState
+    ) -> None:
+        """Tell the user when a guarded turn has no answer to deliver."""
+        interaction = getattr(visitor, "interaction", None)
+        await self._send_reply(
+            visitor,
+            "I couldn't complete that request within this turn. "
+            "Please try a shorter or more specific request.",
+        )
+        if self._turn_delivered(interaction):
+            state.ended_via = f"{state.ended_via}_notice"
 
     async def _close_turn(self, visitor: "InteractWalker", state: TurnState) -> None:
         """Always runs: cancel the ack, settle the plan, record the activation."""

@@ -19,7 +19,7 @@ action is self-contained. Suppression:
 from __future__ import annotations
 
 import logging
-from typing import Annotated, Any, List, Optional
+from typing import Annotated, Any, ClassVar, List, Optional
 
 from jvspatial.core.annotations import attribute
 
@@ -42,6 +42,8 @@ def image_urls_from_visitor(visitor: Any) -> List[Any]:
 
 class VisionAction(Action):
     """Interpret images with a dedicated multimodal model (ADR-0021)."""
+
+    allow_model_service_fallback: ClassVar[bool] = False
 
     model_action_type: str = attribute(
         default="OpenAILanguageModelAction",
@@ -76,8 +78,7 @@ class VisionAction(Action):
         model_action, model_id = await self._resolve_vision_model()
         if model_action is None:
             logger.warning(
-                "VisionAction: no model action (%s) resolved; skipping vision",
-                self.model_action_type,
+                "VisionAction: requested model service unavailable; skipping vision"
             )
             return ""
         try:
@@ -106,17 +107,21 @@ class VisionAction(Action):
             if not cfg
             else (str(cfg.get("model") or "").strip() or None)
         )
-        if cfg:
-            provider_class = model_action_class_for_provider(
-                str(cfg.get("provider") or "")
-            )
-            if provider_class:
-                try:
-                    action: Any = await self.get_action(provider_class)
-                    if action is not None:
-                        return action, model_id
-                except Exception:
-                    pass
+        provider = str((cfg or {}).get("provider") or "").strip()
+        if provider:
+            from jvagent.action.model.language.base import LanguageModelAction
+
+            provider_class = model_action_class_for_provider(provider)
+            if provider_class is None:
+                return None, model_id
+            try:
+                action: Action | None = await self.get_action(provider_class)
+            except Exception:
+                logger.warning("VisionAction: requested model service lookup failed")
+                return None, model_id
+            return (
+                action if isinstance(action, LanguageModelAction) else None
+            ), model_id
         action = await self.get_model_action(required=False)
         return action, model_id
 
@@ -131,7 +136,7 @@ class VisionAction(Action):
         **kwargs: Any,
     ) -> Any:
         """Describe the image(s) attached to the current message. Returns an extensive text interpretation you can use to answer the user's question about them."""  # noqa: E501
-        from jvagent.tooling.tool_executor import get_tool_visitor
+        from jvagent.tooling.context import get_tool_visitor
         from jvagent.tooling.tool_result import ToolResult
 
         # ``visitor`` may be passed explicitly by a caller/executor; otherwise

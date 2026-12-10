@@ -36,6 +36,33 @@ def _patch_agent(monkeypatch, alias="Ada", role="a helpful guide"):
     monkeypatch.setattr(ReplyAction, "get_agent", _agent)
 
 
+async def test_publish_forwards_stable_message_identifier_to_response_bus():
+    bus = SimpleNamespace(
+        publish=AsyncMock(return_value=SimpleNamespace(content="saved answer"))
+    )
+    interaction = SimpleNamespace(id="interaction-1", user_id="user-1")
+    visitor = SimpleNamespace(
+        interaction=interaction,
+        response_bus=bus,
+        session_id="session-1",
+        channel="default",
+        data={},
+    )
+
+    delivered = await ReplyAction().publish(
+        "saved answer",
+        visitor,
+        message_id="o.ResponseMessage.pilot_0123456789abcdef01234567",
+    )
+
+    assert delivered is True
+    assert (
+        bus.publish.call_args.kwargs["message_id"]
+        == "o.ResponseMessage.pilot_0123456789abcdef01234567"
+    )
+    assert bus.publish.call_args.kwargs["require_adapter_ack"] is True
+
+
 def _visitor_with(directives=None, parameters=None):
     """A visitor whose interaction has a realistic directive/parameter queue:
     add_directive appends, get_unexecuted_* reflect it, set_to_executed marks."""
@@ -93,9 +120,25 @@ async def test_reply_publishes_literal_no_bus():
     assert v.interaction.response == "hi there"
 
 
+async def test_publish_reports_suppressed_bus_message_as_not_delivered():
+    ra = ReplyAction()
+    bus = SimpleNamespace(publish=AsyncMock(return_value=SimpleNamespace(content="")))
+    visitor = SimpleNamespace(
+        interaction=SimpleNamespace(id="interaction-1", user_id="user-1"),
+        response_bus=bus,
+        session_id="session-1",
+        channel="default",
+        data={},
+    )
+
+    assert await ra.publish("answer", visitor) is False
+    bus.publish.assert_awaited_once()
+
+
 async def test_reply_is_slim_with_no_shaping(monkeypatch):
     """No directives/parameters → thin publish, no model call."""
     ra = ReplyAction()
+    ra.apply_channel_format = False
     _patch_agent(monkeypatch)
     called = {"n": 0}
 
@@ -236,6 +279,31 @@ async def test_respond_does_not_double_prefix(monkeypatch):
     assert "Tell the user or ask the user: Tell the user" not in sysprompt
 
 
+async def test_respond_model_failure_does_not_publish_prompt_or_directives(monkeypatch):
+    """A compose failure must not leak user text or internal prompt scaffolding."""
+    ra = ReplyAction()
+    _patch_agent(monkeypatch)
+    model = MagicMock()
+    model.generate = AsyncMock(side_effect=RuntimeError("provider unavailable"))
+
+    async def _ma(self, required=False):
+        return model
+
+    monkeypatch.setattr(ReplyAction, "get_model_action", _ma)
+    v = _visitor_with(directives=[{"content": "Internal workflow instruction."}])
+    v.interaction.utterance = "Private user request text."
+
+    result = await ra.respond(
+        v.interaction, visitor=v, text="Tell the user the task completed."
+    )
+
+    assert result == "I couldn't complete that reply just now. Please try again."
+    assert v.interaction.response == result
+    assert "Private user request text" not in result
+    assert "Internal workflow instruction" not in result
+    assert "MANDATORY" not in result
+
+
 async def test_respond_composes_message_with_params_only(monkeypatch):
     """Queued parameters (no directives) still compose the message into the reply,
     but the message is not persisted onto interaction.directives."""
@@ -304,10 +372,13 @@ async def test_collect_parameters():
     assert "- When X: Y" in out and "- Z" in out
 
 
-async def test_get_channel_format_default_is_slim_and_override():
+async def test_get_channel_format_web_is_markdown_and_override():
     ra = ReplyAction()
-    assert ra.get_channel_format("web") == ""  # default channel → slim
-    assert ra.get_channel_format("default") == ""
+    assert ra.get_channel_format("web") == ""
+    web = ra.get_channel_format("web", composing=True)
+    assert "**bold**" in web
+    assert "blank line" in web
+    assert ra.get_channel_format("default", composing=True) == web
     assert "Plain" in ra.get_channel_format("sms")  # built-in
     ra.channel_formats = {"default": "Custom web rule."}
     assert ra.get_channel_format("web") == "Custom web rule."  # descriptor override
@@ -332,8 +403,8 @@ async def test_reply_applies_channel_format_on_special_channel(monkeypatch):
     assert "CHANNEL FORMATTING" in sysprompt and "Plain text only" in sysprompt
 
 
-async def test_reply_default_channel_stays_slim(monkeypatch):
-    """Default/web channel with no shaping → thin publish, no model call."""
+async def test_literal_web_reply_skips_compose(monkeypatch):
+    """Web typography alone must never trigger a second model call."""
     ra = ReplyAction()
     _patch_agent(monkeypatch)
     called = {"n": 0}
@@ -347,7 +418,7 @@ async def test_reply_default_channel_stays_slim(monkeypatch):
     v.channel = "web"
     assert await ra.reply("plain web answer", v) is True
     assert v.interaction.response == "plain web answer"
-    assert called["n"] == 0  # slim — channel format absent for web
+    assert called["n"] == 0
 
 
 async def test_reply_empty_is_noop():
@@ -392,6 +463,7 @@ async def test_orchestration_scoped_params_do_not_reach_reply(monkeypatch):
     """An orchestration-scoped param on the interaction must not pollute the reply
     output; the response-scoped native core baseline still applies."""
     ra = ReplyAction()
+    ra.apply_channel_format = False
     _patch_agent(monkeypatch)
     model = MagicMock()
     model.generate = AsyncMock(return_value="Composed.")
@@ -415,6 +487,25 @@ async def test_orchestration_scoped_params_do_not_reach_reply(monkeypatch):
     assert "invitation closers" in text  # native response core present
 
 
+def test_custom_reply_parameters_still_surface_core_in_compose():
+    """Replacing ReplyAction.parameters (as agent.yaml does) must not drop the
+    framework RESPONSE RULES from compose — same union as _reply_pool."""
+    ra = ReplyAction()
+    ra.parameters = [
+        {
+            "scope": "response",
+            "response": "Custom agent voice: keep replies short.",
+        }
+    ]
+    text = ra._compose_parameters_text(None, None)
+    assert "Custom agent voice: keep replies short." in text
+    # Core hand-off + identity hardening still present despite YAML replacement
+    assert "sales team" in text
+    assert "hand-off is complete" in text
+    assert "invitation closers" in text
+    assert "knowledge or training cutoff" in text
+
+
 async def test_publish_scrubs_composed_leak(monkeypatch):
     """A model-composed reply that appends a self-identity leak is scrubbed at
     the egress choke point before it reaches the user."""
@@ -436,6 +527,7 @@ async def test_ambient_param_does_not_force_compose(monkeypatch):
     """Seeded ambient core params on the interaction must NOT trip the slim-vs-
     compose gate — the fast literal path is preserved (the scrub enforces them)."""
     ra = ReplyAction()
+    ra.apply_channel_format = False
     _patch_agent(monkeypatch)
     called = {"n": 0}
 
@@ -510,6 +602,7 @@ async def test_n1_relay_drops_model_only_guidance():
     from jvagent.action.interview.hooks import user_directive
 
     ra = ReplyAction()
+    ra.apply_channel_format = False
     v = _visitor_with(
         directives=[{"content": user_directive("What is your tracking number?")}]
     )
@@ -610,6 +703,7 @@ async def test_collect_directive_text():
 
 async def test_get_tools_reply_and_respond(monkeypatch):
     ra = ReplyAction()
+    ra.apply_channel_format = False
     _patch_agent(monkeypatch, alias="", role="")
     tools = await ra.get_tools()
     assert sorted(t.name for t in tools) == ["reply", "respond"]
@@ -688,6 +782,7 @@ async def test_respond_is_a_conduit_never_answers_utterance(monkeypatch):
     directives/parameters it emits nothing — it never answers the user's
     utterance on its own, even when one is present the model could answer."""
     ra = ReplyAction()
+    ra.apply_channel_format = False
     _patch_agent(monkeypatch)
     model = MagicMock()
     model.generate = AsyncMock(return_value="Paris.")
@@ -741,3 +836,22 @@ async def test_respond_uses_byok_primary_model(monkeypatch):
     ):
         await ra.reply("answer", v)
     assert captured.get("model") == "byok-primary"
+
+
+async def test_native_reply_refuses_second_model_call(monkeypatch):
+    import pytest
+    from jvspatial.api.exceptions import ValidationError
+
+    import jvagent.core.execution_owner as ownership
+
+    owner = object()
+    monkeypatch.setattr(ReplyAction, "get_agent", AsyncMock(return_value=owner))
+    native = AsyncMock(return_value=True)
+    monkeypatch.setattr(ownership, "uses_native_harness", native)
+    compose = AsyncMock()
+    monkeypatch.setattr(ReplyAction, "_compose_model_action", compose)
+
+    with pytest.raises(ValidationError, match="belongs to the harness"):
+        await ReplyAction(agent_id="n.Agent.native").respond(text="Fixture")
+    native.assert_awaited_once_with(owner)
+    compose.assert_not_awaited()

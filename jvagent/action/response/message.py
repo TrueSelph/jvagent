@@ -1,10 +1,21 @@
 """ResponseMessage object for representing individual response messages (non-persisted)."""
 
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
 from jvspatial.core import Object
 from jvspatial.core.annotations import attribute
+from pydantic import PrivateAttr
+
+
+@dataclass(frozen=True)
+class TransportAcceptance:
+    """Provider acknowledgements for every part of one outbound message."""
+
+    provider: str
+    message_ids: tuple[str, ...]
+    chunk_size: int
 
 
 class ResponseMessage(Object):
@@ -32,6 +43,17 @@ class ResponseMessage(Object):
         timestamp: When message was created
         delivered: Whether message was delivered
     """
+
+    _transport_acceptance: TransportAcceptance | None = PrivateAttr(default=None)
+
+    @property
+    def transport_acceptance(self) -> TransportAcceptance | None:
+        """Host-only transport evidence for the response receipt."""
+        return self._transport_acceptance
+
+    def record_transport_acceptance(self, receipt: TransportAcceptance) -> None:
+        """Attach adapter evidence without adding it to client metadata."""
+        self._transport_acceptance = receipt
 
     user_id: str = attribute(default="", description="User identifier")
     session_id: str = attribute(default="", description="Session identifier")

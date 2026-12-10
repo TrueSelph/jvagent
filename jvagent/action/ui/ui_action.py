@@ -27,27 +27,30 @@ belongs to the model or a skill SOP.
 from __future__ import annotations
 
 import logging
-import uuid
 from typing import Annotated, Any, Dict, List, Optional, Union
 
 from jvspatial.core.annotations import attribute
 
 from jvagent.action.interact.base import InteractAction
 from jvagent.action.interact.interact_walker import InteractWalker
+from jvagent.action.response.components import (
+    MAX_ENVELOPE_CHARS,
+    UI_CATALOG,
+    UI_ENVELOPE_VERSION,
+    PreparedUiTool,
+    build_envelope,
+)
 from jvagent.tooling.tool_decorator import collect_tools, tool
 
+__all__ = [
+    "MAX_ENVELOPE_CHARS",
+    "UI_CATALOG",
+    "UI_ENVELOPE_VERSION",
+    "UiAction",
+    "build_envelope",
+]
+
 logger = logging.getLogger(__name__)
-
-#: Components the messenger can render. Anything else is refused at the tool
-#: boundary so a typo degrades to plain text instead of a silent no-op.
-UI_CATALOG = ("card", "choices")
-
-#: Envelope version the client understands.
-UI_ENVELOPE_VERSION = 1
-
-#: Ceiling on a serialized envelope, so a runaway tool call can't blow an SSE
-#: frame or the session queue.
-MAX_ENVELOPE_CHARS = 32_000
 
 #: Walker attribute holding envelopes staged during the loop. Deliberately *not*
 #: ``visitor.data`` — that dict is merged into the metadata of **every**
@@ -62,49 +65,6 @@ def _pending(visitor: Any) -> List[Dict[str, Any]]:
         items = []
         setattr(visitor, _PENDING_ATTR, items)
     return items
-
-
-def build_envelope(
-    component: str,
-    props: Optional[Dict[str, Any]],
-    fallback: str,
-    envelope_id: Optional[str] = None,
-) -> Dict[str, Any]:
-    """Assemble a validated envelope, or raise ``ValueError`` with the reason."""
-    comp = (component or "").strip().lower()
-    if comp not in UI_CATALOG:
-        raise ValueError(
-            f"unknown component {component!r}; choose one of {', '.join(UI_CATALOG)}"
-        )
-    if not isinstance(props, dict):
-        raise ValueError("props must be an object")
-    # Reject an empty shell: without real props the component renders as its
-    # fallback text, which is indistinguishable from just replying. Naming the
-    # missing key lets the model retry correctly instead of silently degrading.
-    if comp == "choices" and not props.get("options"):
-        raise ValueError(
-            "choices requires props.options: [{label, value, description?}]"
-        )
-    if comp == "card" and not any(
-        props.get(k) for k in ("title", "body", "fields", "image")
-    ):
-        raise ValueError("card requires at least props.title, body, fields or image")
-    text = (fallback or "").strip()
-    if not text:
-        # Without this the component is invisible on non-web channels, in the
-        # transcript, and to screen readers.
-        raise ValueError("fallback text is required")
-
-    env = {
-        "v": UI_ENVELOPE_VERSION,
-        "component": comp,
-        "id": envelope_id or f"ui_{uuid.uuid4().hex[:10]}",
-        "props": props,
-        "fallback": text,
-    }
-    if len(str(env)) > MAX_ENVELOPE_CHARS:
-        raise ValueError("component payload is too large")
-    return env
 
 
 class UiAction(InteractAction):
@@ -150,6 +110,10 @@ class UiAction(InteractAction):
         """
         return collect_tools(self)
 
+    async def get_native_presentation_tool(self) -> PreparedUiTool:
+        (template,) = await self.get_tools()
+        return PreparedUiTool(template, limit=self.max_per_turn)
+
     @tool(name="ui__render")
     async def render(
         self,
@@ -168,7 +132,7 @@ class UiAction(InteractAction):
         **kwargs: Any,
     ) -> Any:
         """Render a UI component beneath your reply. Use for structured results (an order, a comparison) or a small set of choices — not for ordinary prose. At most one per turn; add a short framing sentence and do not repeat the component's contents."""  # noqa: E501
-        from jvagent.tooling.tool_executor import get_tool_visitor
+        from jvagent.tooling.context import get_tool_visitor
         from jvagent.tooling.tool_result import ToolResult
 
         visitor = kwargs.get("visitor") or get_tool_visitor()

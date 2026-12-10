@@ -78,6 +78,16 @@ function partTypes(thread: ReturnType<typeof buildThreadMessages>[number]) {
 }
 
 describe("buildThreadMessages", () => {
+  it('keeps a scheduled tool group separate from the previous foreground answer', () => {
+    const thread = buildThreadMessages([
+      userMessage('user', 'Say ready'), assistantText('ready', 'READY', 'foreground'),
+      assistantToolCall('lookup', 'read_record', 'scheduled'), assistantText('result', 'Scheduled result', 'scheduled'),
+    ])
+    const assistants = thread.filter(message => message.role === 'assistant')
+    expect(assistants).toHaveLength(2)
+    expect((assistants[0].content as readonly { type: string }[]).some(part => part.type === 'tool-call')).toBe(false)
+    expect((assistants[1].content as readonly { type: string }[]).some(part => part.type === 'tool-call')).toBe(true)
+  })
   it("keeps all reasoning and tools on the first row when interleaved with catalog cards", () => {
     const messages: Message[] = [
       userMessage("u1", "drills"),
@@ -113,6 +123,24 @@ describe("buildThreadMessages", () => {
     ]);
     expect(partTypes(assistant[1])).toEqual(["text"]);
     expect(partTypes(assistant[2])).toEqual(["text"]);
+  });
+
+  it("keeps messenger suggestion events and their receipt on the answered turn", () => {
+    const debugData = { interaction: { usage: { total_tokens: 125 } } };
+    const suggestions = {
+      ...assistantText("chips", ""), metadata: { suggestions: ["Tell me more"] }, debugData,
+    };
+    const thread = buildThreadMessages([assistantText("reply", "Available plans"), suggestions]);
+    expect(thread).toHaveLength(1);
+    const [row] = thread;
+    expect(row.id).toBe("reply");
+    expect(textParts(row)).toEqual([{ type: "text", text: "Available plans" }]);
+    expect(row.metadata?.custom).toMatchObject({
+      debugMessage: { id: "reply", debugData }, observability: { usage: { total_tokens: 125 } },
+    });
+    const rows = buildThreadMessages([assistantText("previous", "Other turn", "previous-turn"), suggestions]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].metadata?.custom?.debugMessage).toBeNull();
   });
 
   it("splits multi-adhoc catalog turn into separate assistant thread rows", () => {

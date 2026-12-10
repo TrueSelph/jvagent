@@ -6,9 +6,8 @@ lands on ``visitor.data``, but **nothing surfaces ``visitor.data`` to the
 model** — only ``image_urls`` are consumed, by the vision reflex. So without
 this action the context is delivered and then ignored.
 
-This action renders it as a short factual line and contributes it as a
-response-shaping *parameter*, exactly as ``IntroInteractAction`` does for a
-first-time visitor.
+This action renders it as a short factual line. Native turns include the line
+as user content. Orchestrator turns use an orchestration-scoped parameter.
 
 Thin-harness note: it states **facts about the visitor's situation** and stops
 there. It deliberately draws no conclusions, names no tool, and suggests no
@@ -21,6 +20,7 @@ from __future__ import annotations
 
 import logging
 from typing import Any, Dict, Optional, Union
+from urllib.parse import urlsplit
 
 from jvspatial.core.annotations import attribute
 
@@ -40,8 +40,13 @@ def format_page_context(ctx: Dict[str, Any]) -> Optional[str]:
         return None
 
     bits = []
-    title = str(ctx.get("title") or "").strip()
-    path = str(ctx.get("path") or "").strip()
+    raw_title = ctx.get("title")
+    title = raw_title.strip() if isinstance(raw_title, str) else ""
+    raw_path = ctx.get("path")
+    try:
+        path = urlsplit(raw_path.strip()).path if isinstance(raw_path, str) else ""
+    except ValueError:
+        path = ""
     if title and path:
         bits.append(f'the page "{title}" ({path})')
     elif title:
@@ -67,9 +72,18 @@ def format_page_context(ctx: Dict[str, Any]) -> Optional[str]:
             extras.append(f"is a returning visitor (visit {visits})")
         else:
             extras.append("is a returning visitor")
-    referrer = str(ctx.get("referrer") or "").strip()
-    if referrer:
-        extras.append(f"arrived from {referrer}")
+    raw_referrer = ctx.get("referrer")
+    if isinstance(raw_referrer, str):
+        try:
+            referrer = urlsplit(raw_referrer.strip())
+            if (
+                referrer.scheme in {"http", "https"}
+                and referrer.hostname
+                and referrer.username is None
+            ):
+                extras.append(f"arrived from {referrer.scheme}://{referrer.netloc}")
+        except ValueError:
+            pass
 
     if extras:
         where += ", and " + ", ".join(extras)
@@ -109,6 +123,12 @@ class PageContextInteractAction(InteractAction):
             line = format_page_context(ctx) if ctx else None
             if not line:
                 await visitor.unrecord_action_execution()
+                return
+            if getattr(visitor, "_native_execution", False) is True:
+                # Page metadata has the same authority as the visitor's message.
+                visitor._native_user_context.append(
+                    f"Visitor-reported page context: {line}"
+                )
                 return
             # Parameters are *conditional response rules* — the renderer emits
             # them as "When <condition>: <rule>" (see render_parameters in

@@ -6,8 +6,11 @@ import re
 from typing import Any, Dict, List
 
 from jvagent.action.response.channel_adapter import ChannelAdapter
-from jvagent.action.response.message import ResponseMessage
+from jvagent.action.response.message import ResponseMessage, TransportAcceptance
 from jvagent.core.public_url import get_public_base_url
+
+from .modules.meta_api import META_TEXT_MAX_LENGTH, MetaWhatsAppAPI
+from .utils.message_receipts import acknowledged_message_id
 
 logger = logging.getLogger(__name__)
 
@@ -89,6 +92,57 @@ class WhatsAppAdapter(ChannelAdapter):
             )
             return False
 
+        native_origin = False
+        if message.interaction_id:
+            from jvagent.memory.interaction import Interaction
+
+            interaction = await Interaction.get(message.interaction_id)
+            if (message.metadata or {}).get("native_replay") is not None or (
+                interaction is not None and interaction.native_run
+            ):
+                if interaction is None:
+                    return False
+                run = None
+                if interaction.native_run.get("run_id"):
+                    from jvagent.harness.step_store import InteractionStepStore
+
+                    run = await InteractionStepStore(interaction).get_run(
+                        run_id=interaction.native_run["run_id"]
+                    )
+                facts = run.metadata if run is not None else {}
+                # A host admission/recovery notice deliberately has no SDK run.
+                # Authorize its immediate send from live adapter proof only;
+                # retained messages cannot recreate that authority on replay.
+                if run is None and (
+                    not interaction.native_run
+                    or interaction.native_run.get("status") == "blocked"
+                ):
+                    from jvagent.tooling.channel_identity import (
+                        verified_channel_metadata,
+                    )
+
+                    try:
+                        facts = verified_channel_metadata(
+                            channels=frozenset({"whatsapp"})
+                        )
+                    except ValueError:
+                        return False
+                native_origin = (
+                    facts.get("jv_verified_channel_sender") == message.user_id
+                    and facts.get("jv_verified_channel")
+                    == message.channel
+                    == "whatsapp"
+                    and facts.get("jv_interaction_id") == message.interaction_id
+                    and facts.get("jv_agent_id") == self.action.agent_id
+                    and facts.get("jv_user_id") == message.user_id
+                    and facts.get("jv_session_id") == message.session_id
+                )
+                if not native_origin:
+                    logger.warning(
+                        "WhatsApp native reply lacks authenticated sender origin"
+                    )
+                    return False
+
         media_url = message.metadata.get("media_url")
         media_type = message.metadata.get("media_type")
         cloud_message = message.metadata.get("whatsapp_cloud_message")
@@ -122,7 +176,9 @@ class WhatsAppAdapter(ChannelAdapter):
         # Extract is_group from message.metadata.whatsapp_payload
         whatsapp_payload = message.metadata.get("whatsapp_payload", {})
         is_group = whatsapp_payload.get("isGroup")
-        if is_group is None and len(message.user_id) > 10:
+        if native_origin:
+            is_group = message.user_id.endswith("@g.us")
+        elif is_group is None and len(message.user_id) > 10:
             is_group = True
 
         # Raw Meta Cloud API payload (escape hatch for any message type)
@@ -270,11 +326,23 @@ class WhatsAppAdapter(ChannelAdapter):
                 return False
 
         # Message content is already transformed by filters before reaching the adapter
-        chunks = self.chunk_long_message(
-            message.content,
-            max_length=self.action.chunk_length,
-            chunk_length=self.action.chunk_length,
-        )
+        native_meta = native_origin and isinstance(api, MetaWhatsAppAPI)
+        chunk_length = self.action.chunk_length
+        if native_meta:
+            chunk_length = min(chunk_length, META_TEXT_MAX_LENGTH)
+            if chunk_length <= 0:
+                return False
+            # Match the provider limit without dropping or rewriting characters.
+            chunks = [
+                message.content[start : start + chunk_length]
+                for start in range(0, len(message.content), chunk_length)
+            ]
+        else:
+            chunks = self.chunk_long_message(
+                message.content,
+                max_length=chunk_length,
+                chunk_length=chunk_length,
+            )
 
         if not chunks or all(not chunk.strip() for chunk in chunks):
             logger.debug(
@@ -283,6 +351,7 @@ class WhatsAppAdapter(ChannelAdapter):
             await self._clear_typing_status(api, message.user_id, is_group)
             return False
 
+        message_ids: list[str] = []
         try:
             for chunk_idx, chunk in enumerate(chunks):
                 send_result = await api.send_message(
@@ -300,6 +369,25 @@ class WhatsAppAdapter(ChannelAdapter):
                         f"Message ID: {message.id}, is_group: {is_group}"
                     )
                     return False
+                if native_meta:
+                    if send_result.get("ok") is not True or "error" in send_result:
+                        return False
+                    try:
+                        provider_id = acknowledged_message_id(send_result)
+                    except ValueError:
+                        return False
+                    if provider_id in message_ids:
+                        return False
+                    message_ids.append(provider_id)
+
+            if native_meta:
+                message.record_transport_acceptance(
+                    TransportAcceptance(
+                        provider="meta",
+                        message_ids=tuple(message_ids),
+                        chunk_size=chunk_length,
+                    )
+                )
 
             logger.debug(
                 f"WhatsAppAdapter: Message sent successfully to {message.user_id} "

@@ -6,6 +6,39 @@ This page documents the canonical programmatic API for **canned** proactive deli
 
 For **agentic** follow-ups (the model must reason, use tools/skills, and compose a reply from conversation state), queue a `PROACTIVE` task and let **`TaskMonitor`** dispatch it through the full Orchestrator — see [task-tracking.md](task-tracking.md).
 
+The native development profile dispatches the same queue through the declared
+`NativeHarnessAction`, using public Pydantic AI/Harness execution. Its server-only
+claim binding preserves an empty user utterance; the scheduled objective is typed
+model input. A task may select an installed sibling skill; pinned tools cannot
+expand that skill's policy. Native task webhooks require separate external-effect
+qualification. A failed, blocked or uncertain native run fails its queue task
+without automatic model retry. Completion requires a delivered result and durable
+Interaction closure (`jvagent/core/task_dispatch.py:34`,
+`jvagent/action/task_monitor/task_monitor.py:506`,
+`jvagent/action/task_monitor/finalize.py:99`). See the bounded
+[native qualification record](../.planning/plans/2026-11-05-native-proactive.md);
+this does not qualify all triggers, channels or distributed scheduling.
+
+## Native web reminders
+
+A native-owned agent can let a caller schedule a reminder in the current web
+conversation. Set `native_web_reminder_skill` on `jvagent/task_monitor` to an
+installed delivery skill with no declared Action tools. Allow
+`task_monitor__schedule_reminder` in the scheduling skill and grant the named
+tool to the intended callers through AccessControl. The tool accepts the
+reminder text and an integer delay from 1 to 1,440 minutes. See
+`jvagent/action/task_monitor/task_monitor.py:88` and
+`jvagent/action/task_monitor/native_reminder.py:29`.
+
+The tool uses the SDK effect identity to verify one durable pending task for
+each distinct request within a run. TaskMonitor claims it when due and
+dispatches it through the native execution owner. The active jvchat session
+receives the resulting reply through its authenticated background
+subscription. The task carries the current web conversation as its
+destination. See `jvagent/action/task_monitor/native_reminder.py`,
+`jvagent/action/task_monitor/task_monitor.py:503` and
+`jvchat/src/hooks/useStreaming.ts:270`.
+
 | Need | API / action |
 |------|----------------|
 | Pre-formed text, deliver now | `Agent.send_proactive_message(...)` (this page) |

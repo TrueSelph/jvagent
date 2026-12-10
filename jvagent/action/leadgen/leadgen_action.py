@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 import logging
+from dataclasses import replace
 from typing import Any, Dict, List
 
 from jvspatial.core.annotations import attribute
 from pydantic import PrivateAttr
 
 from jvagent.action.base import Action
+from jvagent.tooling.tool import Tool
 
 from . import engine
 from .hooks import clear_module_cache, load_hook_function
@@ -27,6 +29,9 @@ class LeadGenAction(Action):
         "sync to external systems via MCP when configured."
     )
     binds_tools_to_visitor: bool = True
+
+    native_local_capture: bool = attribute(default=False)
+    native_scoped_capture_skills: list[str] = attribute(default_factory=list)
 
     default_fields: Dict[str, Dict[str, Any]] = attribute(
         default_factory=dict,
@@ -51,17 +56,29 @@ class LeadGenAction(Action):
             "when the sync is driven by sync_destinations above."
         ),
     )
+    sync_storage_only: bool = attribute(
+        default=False,
+        description="Acknowledge successful sync as storage without promising a hand-off.",
+    )
     sync_min_fields: List[str] = attribute(
-        default_factory=lambda: ["full_name"],
+        default_factory=list,
         description=(
-            "Fields that must all be present before an action-level sync fires."
+            "Fields that must all be present before an action-level sync fires. "
+            "Empty means no min-field gate (skills declare their own)."
         ),
     )
     sync_require_any: List[str] = attribute(
-        default_factory=lambda: ["phone", "email"],
+        default_factory=list,
         description=(
             "At least one of these must be present before an action-level sync "
-            "fires."
+            "fires. Empty means no require-any gate."
+        ),
+    )
+    sales_contact: str = attribute(
+        default="",
+        description=(
+            "Optional contact named when a hand-off did not run. Empty omits "
+            "the offer. A skill sync.sales_contact overrides this."
         ),
     )
 
@@ -96,6 +113,52 @@ class LeadGenAction(Action):
             await self._discover_specs()
         return build_tools(self)
 
+    async def get_native_skill_bases(self) -> dict[str, Any]:
+        from .native_storage import native_skill_bases
+
+        return native_skill_bases() if self.native_scoped_capture_skills else {}
+
+    async def get_native_tools(self) -> list[Tool]:
+        """Admit reads and the operator-selected capture profile."""
+        tools = {tool.name: tool for tool in await self.get_tools()}
+        retrieve = tools["leadgen__retrieve"]
+        scoped_aliases = {
+            name.replace("_", "-") for name in self.native_scoped_capture_skills
+        }
+
+        async def read_profile(*, visitor: Any, skill: str | None = None) -> str:
+            return await engine.handle_retrieve(
+                self,
+                skill=skill.replace("-", "_") if skill in scoped_aliases else skill,
+                visitor=visitor,
+                read_only=True,
+            )
+
+        reads = [
+            tools["leadgen__status"],
+            replace(
+                retrieve,
+                execute=read_profile,
+                parameters_schema={
+                    **retrieve.parameters_schema,
+                    "additionalProperties": False,
+                },
+                effect_class="read",
+                binds_visitor=True,
+                requires_tool_permission=True,
+            ),
+        ]
+
+        if self.native_scoped_capture_skills:
+            from .native_capture import scoped_capture_tool
+
+            return [*reads, await scoped_capture_tool(self)]
+        if not self.native_local_capture:
+            return reads
+        from .native_capture import local_capture_tool
+
+        return [*reads, local_capture_tool(self)]
+
     async def _handle_capture(self, **kwargs: Any) -> str:
         return await engine.handle_capture(self, **kwargs)
 
@@ -121,7 +184,7 @@ class LeadGenAction(Action):
         from .store import LeadRecord
 
         record = await LeadRecord.get_or_create_for_user(
-            user, required_fields=spec.get_required_fields() or None
+            user, required_fields=spec.get_required_fields()
         )
         fn = load_hook_function(spec, tdef.function or tdef.name)
         if fn is None:

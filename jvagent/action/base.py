@@ -462,6 +462,9 @@ class Action(Node):
     additional_endpoint_path_prefixes: ClassVar[List[str]] = []
     additional_endpoint_path_templates: ClassVar[List[str]] = []
 
+    # Legacy consumers may treat a named provider as a preference.
+    allow_model_service_fallback: ClassVar[bool] = True
+
     def _expand_endpoint_path_templates(self) -> List[str]:
         """Substitute ``{action_id}`` / ``{agent_id}`` placeholders.
 
@@ -963,7 +966,7 @@ class Action(Node):
 
         Args:
             required: If True, raises RuntimeError when no model action is found.
-                     If False (default), returns None when not found.
+                Otherwise returns None when no service is available.
 
         Returns:
             LanguageModelAction instance if found, None otherwise (unless required=True)
@@ -983,26 +986,17 @@ class Action(Node):
         """
         from jvagent.action.model.language.base import LanguageModelAction
 
-        # Check if this action has a model_action_type attribute
         model_action_type = getattr(self, "model_action_type", None)
-
-        # Try to get by type if specified
         if model_action_type:
             model_action: Optional[Action] = await self.get_action(model_action_type)
-            if model_action and isinstance(model_action, LanguageModelAction):
+            if isinstance(model_action, LanguageModelAction):
                 return model_action
-
-        # Fallback: find any available LanguageModelAction. This MUST be a
-        # base-class scan — get_action() resolves by exact class name via the
-        # type index, which only ever holds concrete provider names
-        # (OpenAILanguageModelAction, AnthropicLanguageModelAction, ...). No
-        # node is registered under the base name "LanguageModelAction", so
-        # get_action(LanguageModelAction) always missed and any agent without
-        # the specific model_action_type silently lost identity compose.
-        # AUDIT-actions HIGH.
-        model_action = await self.get_action_by_base_class(LanguageModelAction)
-        if model_action:
-            return model_action
+        if not model_action_type or self.allow_model_service_fallback:
+            # The class index stores concrete names. An unspecified provider
+            # must scan enabled LanguageModelAction instances on this agent.
+            model_action = await self.get_action_by_base_class(LanguageModelAction)
+            if isinstance(model_action, LanguageModelAction):
+                return model_action
 
         # Not found - raise error if required, otherwise return None
         if required:

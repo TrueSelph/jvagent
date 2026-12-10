@@ -74,6 +74,10 @@ class OAuthState(Node):
         default_factory=str,
         description="The redirect_uri sent to the IdP for this flow.",
     )
+    registration: dict[str, str] = attribute(
+        default_factory=dict,
+        description="Registration and resource selected for this OAuth flow.",
+    )
     expires_at: Optional[datetime] = attribute(
         default=None,
         description="UTC timestamp after which this state is invalid.",
@@ -99,6 +103,7 @@ async def create_oauth_state(
     code_verifier: str,
     redirect_uri: str,
     ttl_seconds: int = DEFAULT_TTL_SECONDS,
+    registration: Optional[dict[str, str]] = None,
 ) -> str:
     """Persist a fresh OAuth state row and return the opaque state token.
 
@@ -114,6 +119,7 @@ async def create_oauth_state(
         code_verifier=code_verifier,
         redirect_uri=redirect_uri,
         expires_at=expires,
+        registration=registration or {},
     )
     return token
 

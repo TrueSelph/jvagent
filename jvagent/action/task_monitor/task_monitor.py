@@ -5,7 +5,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
-from contextlib import asynccontextmanager
+from contextlib import nullcontext
+from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Optional
 
 from jvspatial.core.annotations import attribute
@@ -20,6 +21,7 @@ from jvagent.memory.conversation import Conversation
 from jvagent.memory.task_eligibility import pick_next_proactive_task
 from jvagent.memory.task_proactive import PROACTIVE_TASK_TYPE, ProactiveTaskSpec
 from jvagent.memory.task_store import TaskStore
+from jvagent.tooling.tool import Tool
 
 try:
     from jvspatial.api.integrations.scheduler.decorators import on_schedule
@@ -53,7 +55,7 @@ def _set_cached_scheduler(server: Any, value: Any) -> None:
 
 
 class TaskMonitor(Action):
-    """Dispatches eligible PROACTIVE tasks through the full Orchestrator."""
+    """Dispatch eligible proactive tasks through the declared execution owner."""
 
     additional_endpoint_path_templates: ClassVar[List[str]] = [
         "/proactive/tick/{agent_id}",
@@ -82,6 +84,24 @@ class TaskMonitor(Action):
             "tick. Set to 0 to disable the sweep (unbounded growth)."
         ),
     )
+
+    native_web_reminder_skill: str = attribute(
+        default="",
+        description="Installed skill for dispatching authorized local web reminders.",
+    )
+
+    async def get_native_tools(self) -> list[Tool]:
+        """Expose reminder scheduling only when a delivery skill is configured."""
+        skill = self.native_web_reminder_skill
+        if not skill:
+            return []
+        if Path(skill).name != skill or skill in {".", ".."}:
+            raise ValueError(
+                "Native reminder delivery requires an installed skill name"
+            )
+        from jvagent.action.task_monitor.native_reminder import native_reminder_tool
+
+        return [native_reminder_tool(self.id, skill)]
 
     async def on_reload(self) -> None:
         await super().on_reload()
@@ -251,15 +271,14 @@ class TaskMonitor(Action):
             return {"error": "App not found"}
         now_dt = await app_now_aware_utc(app)
 
-        # Bound INTERACTION / DBLog growth using App.log_retention_days
-        # (0 = disabled). Failures must not block proactive dispatch.
-        try:
-            await purge_logs_past_retention(
-                retention_days=int(getattr(app, "log_retention_days", 60) or 0),
-                now=now_dt,
-            )
-        except Exception as e:
-            logger.warning("TaskMonitor: log retention purge failed: %s", e)
+        if not dry_run:
+            try:
+                await purge_logs_past_retention(
+                    retention_days=int(getattr(app, "log_retention_days", 60) or 0),
+                    now=now_dt,
+                )
+            except Exception as e:
+                logger.warning("TaskMonitor: log retention purge failed: %s", e)
 
         query: Dict[str, Any] = {
             "tasks": {
@@ -279,6 +298,24 @@ class TaskMonitor(Action):
             agent = await get_cached_agent(self.agent_id)
             if not agent:
                 return {"error": "Agent not found"}
+            from jvagent.core.execution_owner import (
+                require_native_local_ownership,
+                uses_native_harness,
+            )
+            from jvagent.core.task_dispatch import (
+                require_native_task_callbacks_disabled,
+            )
+            from jvagent.memory.distributed_conversation_lock import (
+                conversation_mutation_lock,
+            )
+            from jvagent.memory.native_fence import native_turn_fence
+            from jvagent.memory.user import User
+
+            native = await uses_native_harness(agent)
+            if native:
+                if not dry_run:
+                    require_native_local_ownership()
+                await require_native_task_callbacks_disabled(agent)
             memory = await agent.get_memory()
             if not memory:
                 return {"error": "Memory not found"}
@@ -297,18 +334,29 @@ class TaskMonitor(Action):
                 except Exception as exc:
                     logger.debug("TaskMonitor: product extraction reap failed: %s", exc)
 
-            from jvagent.memory.user import User
+            async def belongs_to_agent(conversation: Conversation) -> bool:
+                user = await conversation.node(direction="in", node=User)  # type: ignore[attr-defined]
+                return bool(
+                    user
+                    and (
+                        user.memory_id == memory.id
+                        or await memory.is_connected_to(user)
+                    )
+                )
 
-            due_convs = await Conversation.find(query)
-            scoped_convs = []
-            seen_conv_ids = set()
-            for conv in due_convs:
-                user = await conv.node(direction="in", node=User)
-                if user and (
-                    user.memory_id == memory.id or await memory.is_connected_to(user)
-                ):
-                    scoped_convs.append(conv)
-                    seen_conv_ids.add(conv.id)
+            scoped_convs = [
+                conv
+                for conv in await Conversation.find(query)
+                if await belongs_to_agent(conv)
+            ]
+            if dry_run:
+                would_dispatch = 0
+                for conv in scoped_convs:
+                    handle = pick_next_proactive_task(TaskStore(conv), now=now_dt)
+                    if handle is not None:
+                        logger.info("TaskMonitor dry-run: would dispatch %s", handle.id)
+                        would_dispatch += 1
+                return {"dispatched": would_dispatch, "timestamp": now_dt.isoformat()}
 
             # ADR-0034: resolve the interview action once so the staleness reaper
             # can look up per-skill TTL policy, then also scope in conversations
@@ -326,12 +374,17 @@ class TaskMonitor(Action):
 
             def spec_lookup(owner: str, _ia: Any = interview_action) -> Any:
                 try:
-                    return _ia._registry.get(owner) if _ia is not None else None
+                    spec = _ia._registry.get(owner) if _ia is not None else None
+                    if native and spec is not None:
+                        from jvagent.action.interview.native import qualify_spec
+
+                        qualify_spec(spec)
+                    return spec
                 except Exception:
                     return None
 
             if interview_action is not None:
-
+                seen_conv_ids = {conv.id for conv in scoped_convs}
                 iv_query: Dict[str, Any] = {
                     "tasks": {
                         "$elemMatch": {
@@ -347,11 +400,7 @@ class TaskMonitor(Action):
                     for conv in await Conversation.find(iv_query):
                         if conv.id in seen_conv_ids:
                             continue
-                        user = await conv.node(direction="in", node=User)
-                        if user and (
-                            user.memory_id == memory.id
-                            or await memory.is_connected_to(user)
-                        ):
+                        if await belongs_to_agent(conv):
                             scoped_convs.append(conv)
                             seen_conv_ids.add(conv.id)
                 except Exception as exc:
@@ -364,19 +413,23 @@ class TaskMonitor(Action):
                 nonlocal dispatched_count
                 async with semaphore:
                     try:
-                        from jvagent.memory.distributed_conversation_lock import (
-                            conversation_mutation_lock,
-                        )
-                    except ImportError:
-
-                        @asynccontextmanager
-                        async def conversation_mutation_lock(id):  # type: ignore
-                            yield
-
-                    try:
-                        async with conversation_mutation_lock(conv_id):
-                            conversation = await Conversation.get(conv_id)
-                            if not conversation:
+                        # Acquire ownership before reloading the queue or changing it.
+                        async with (
+                            conversation_mutation_lock(conv_id),
+                            (
+                                native_turn_fence(conv_id) if native else nullcontext()
+                            ) as fence,
+                        ):
+                            if fence is None:
+                                conversation = await Conversation.get(conv_id)
+                            else:
+                                conversation = await Conversation.find_one(
+                                    {"id": conv_id}
+                                )
+                            if not conversation or (
+                                fence is not None
+                                and not await belongs_to_agent(conversation)
+                            ):
                                 return
 
                             store = TaskStore(conversation)
@@ -391,7 +444,7 @@ class TaskMonitor(Action):
                             # (nudge / abandon / expire). No-op for conversations
                             # without idle interview tasks. Runs under the same
                             # per-conversation lock (the in-flight-turn rail).
-                            if interview_action is not None and not dry_run:
+                            if interview_action is not None:
                                 try:
                                     from jvagent.action.interview.reaper import (
                                         reap_interview_tasks,
@@ -428,21 +481,6 @@ class TaskMonitor(Action):
 
                             handle = pick_next_proactive_task(store, now=now_dt)
                             if handle is None:
-                                return
-
-                            if dry_run:
-                                # Dry-run must have NO side effects. Calling
-                                # handle.complete() here transitioned the picked
-                                # task pending -> completed, which Task.transition
-                                # rejects ("Cannot transition task from 'pending'")
-                                # — the error was swallowed as "dispatch failed"
-                                # and nothing was ever counted. Just report.
-                                # AUDIT-memory (M13).
-                                logger.info(
-                                    "TaskMonitor dry-run: would dispatch %s",
-                                    handle.id,
-                                )
-                                dispatched_count += 1
                                 return
 
                             ok = await self.dispatch_one(
@@ -499,11 +537,53 @@ class TaskMonitor(Action):
         store: Optional[TaskStore] = None,
         dry_run: bool = False,
     ) -> bool:
-        """Claim and run one proactive task through the Orchestrator pipeline."""
+        """Claim a domain task and invoke the agent's declared execution owner."""
+        from jvagent.core.execution_owner import uses_native_harness
+
+        native = await uses_native_harness(agent)
+        if native:
+            from jvagent.core.execution_owner import require_native_local_ownership
+            from jvagent.core.task_dispatch import (
+                require_native_task_callbacks_disabled,
+            )
+            from jvagent.memory.distributed_conversation_lock import (
+                conversation_mutation_lock,
+            )
+            from jvagent.memory.native_fence import (
+                native_pg_fencing_enabled,
+                native_turn_fence,
+            )
+
+            require_native_local_ownership()
+            await require_native_task_callbacks_disabled(agent)
+            if native_pg_fencing_enabled():
+                async with (
+                    conversation_mutation_lock(conversation.id),
+                    native_turn_fence(conversation.id),
+                ):
+                    return await self._dispatch_one(
+                        agent, conversation, handle, store=store, native=True
+                    )
+        return await self._dispatch_one(
+            agent, conversation, handle, store=store, native=native
+        )
+
+    async def _dispatch_one(
+        self,
+        agent: Any,
+        conversation: Any,
+        handle: Any,
+        *,
+        store: Optional[TaskStore],
+        native: bool,
+    ) -> bool:
+        """Hold the same ownership through claim, SDK dispatch and settlement."""
         store = store or TaskStore(conversation)
         lease_id = uuid.uuid4().hex
         if not await store.claim_proactive(handle.id, lease_id):
             return False
+        if native:
+            conversation = store._conversation
 
         try:
             spec = ProactiveTaskSpec.from_task_handle(store.get(handle.id))
@@ -513,13 +593,16 @@ class TaskMonitor(Action):
                 await h.fail(reason="invalid proactive spec")
             return False
 
-        utterance = f"[PROACTIVE_TASK:{handle.id}] {spec.directive}"
         response_bus = await agent.get_response_bus()
         from jvagent.action.interact.interact_walker import InteractWalker
 
         walker = InteractWalker(
             agent_id=agent.id,
-            utterance=utterance,
+            # This is an agent-initiated run, not a user turn. The task
+            # objective is carried in trusted dispatch context below and is
+            # loaded by the orchestrator; keep Interaction.utterance reserved
+            # for content actually supplied by the user.
+            utterance="",
             channel=spec.channel or conversation.channel or "default",
             session_id=conversation.session_id,
             user_id=conversation.user_id,
@@ -529,18 +612,45 @@ class TaskMonitor(Action):
                 "proactive_task_id": handle.id,
                 "proactive_directive": spec.directive,
                 "proactive_skill": spec.skill,
+                "proactive_context": spec.context,
             },
         )
         walker.conversation = conversation
-
         dispatch_error: Optional[BaseException] = None
         try:
+            if native:
+                from jvspatial import flush_deferred_entities
+
+                from jvagent.core.task_dispatch import NativeTaskDispatch
+
+                await flush_deferred_entities(conversation, strict=True)
+                walker._native_task_dispatch = NativeTaskDispatch.bind(
+                    agent, conversation, store.get(handle.id)
+                )
             await walker.spawn(agent)
             interaction = walker.interaction
             if interaction is not None:
+                if native:
+                    await interaction.close_interaction()
                 interaction.add_parameter(walker.data, "TaskMonitor")
                 interaction.add_directives([spec.directive], "TaskMonitor")
                 await interaction.save()
+                if native:
+                    await flush_deferred_entities(interaction, strict=True)
+        except asyncio.CancelledError as exc:
+            if native:
+                import anyio
+
+                with anyio.CancelScope(shield=True):
+                    await finalize_proactive_task(
+                        TaskStore(walker.conversation),
+                        handle.id,
+                        interaction=getattr(walker, "interaction", None),
+                        error=exc,
+                        native_dispatch=True,
+                    )
+                    await flush_deferred_entities(walker.conversation, strict=True)
+            raise
         except Exception as exc:
             dispatch_error = exc
             interaction = getattr(walker, "interaction", None)
@@ -551,12 +661,16 @@ class TaskMonitor(Action):
                 exc_info=True,
             )
 
-        await finalize_proactive_task(
-            store,
+        outcome = await finalize_proactive_task(
+            TaskStore(walker.conversation) if native else store,
             handle.id,
             interaction=getattr(walker, "interaction", None),
             error=dispatch_error,
+            native_dispatch=native,
         )
+        if native:
+            await flush_deferred_entities(walker.conversation, strict=True)
+            return outcome == "completed"
         return dispatch_error is None
 
     async def attach_event_task(
@@ -581,6 +695,7 @@ async def attach_proactive_to_visitor(visitor: Any, handle: Any) -> None:
     data["proactive_task_id"] = handle.id
     data["proactive_directive"] = spec.directive
     data["proactive_skill"] = spec.skill
+    data["proactive_context"] = spec.context
     data["is_proactive"] = True
     await visitor.add_directive(directive)
 

@@ -19,6 +19,7 @@ import {
 import { useTheme } from "../context/ThemeContext";
 import { JsonViewer } from "./JsonViewer";
 import { JsonCodeEditor } from "./JsonCodeEditor";
+import { SearchableSelect } from "./ui/searchable-select";
 import { tryParseJsonDisplay } from "../utils/tryParseJsonDisplay";
 import { truncate } from "../utils/truncate";
 import { preserveScroll } from "../utils/preserveScroll";
@@ -58,6 +59,35 @@ function debugCodePanelClass(isDark: boolean) {
  */
 function isHarnessJournalMetric(metric: any): boolean {
   return typeof metric?.kind === "string" && metric.kind.startsWith("harness.");
+}
+
+function extractResponseText(value: unknown): string {
+  if (typeof value === "string") return value.trim();
+  if (value == null) return "";
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return String(value);
+  }
+}
+
+/**
+ * Response-row label: show what this specific LLM turn produced, truncated by
+ * CSS. Never fall back to the interaction-level response — that repeats the
+ * same final answer on every turn. Non-string payloads (structured output,
+ * tool calls) are shown as JSON strings.
+ */
+function formatMetricResponseLabel(metric: any): string {
+  const data = metric?.data || {};
+  if (data.response !== undefined && data.response !== null) {
+    const ownResponse = extractResponseText(data.response);
+    if (ownResponse) return ownResponse;
+  }
+  if (Array.isArray(data.tool_calls) && data.tool_calls.length > 0) {
+    const toolCalls = extractResponseText(data.tool_calls);
+    if (toolCalls) return toolCalls;
+  }
+  return formatMetricLabel(metric);
 }
 
 function formatMetricLabel(metric: any): string {
@@ -267,6 +297,13 @@ export function DebugInteractions({
   const [userNamesByUserId, setUserNamesByUserId] = useState<
     Record<string, string>
   >({});
+  /** Full user directory from the memory endpoint (id + display name only). */
+  const [allUsers, setAllUsers] = useState<
+    { userId: string; name?: string }[]
+  >([]);
+  const [usersTotal, setUsersTotal] = useState(0);
+  const [usersTruncated, setUsersTruncated] = useState(false);
+  const [usersLoading, setUsersLoading] = useState(false);
   const [purging, setPurging] = useState(false);
   const [deletingUser, setDeletingUser] = useState(false);
   /** Pending destructive action shown in confirmation modal (scope snapshotted at open). */
@@ -320,8 +357,11 @@ export function DebugInteractions({
   const improveInstructionRef = useRef<HTMLTextAreaElement>(null);
   const improveResultRef = useRef<HTMLTextAreaElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const panelRootRef = useRef<HTMLDivElement>(null);
   const lastFocusedInteractionId = useRef<string | null>(null);
   const initialLoadDone = useRef(false);
+  /** `${agentId}|${userId}|${pageSize}` applied by the last page-1 fetch. */
+  const appliedFilterKeyRef = useRef<string | null>(null);
 
   const adjustHeight = (el: HTMLTextAreaElement | null) => {
     if (!el) return;
@@ -347,62 +387,76 @@ export function DebugInteractions({
     }
   };
 
+  const scrollPanelToTop = useCallback(() => {
+    if (isEmbedded) {
+      const el = scrollContainerRef.current;
+      if (el) el.scrollTop = 0;
+      return;
+    }
+    if (typeof window === "undefined" || !panelRootRef.current) return;
+    const top =
+      panelRootRef.current.getBoundingClientRect().top +
+      (window.scrollY || window.pageYOffset || 0);
+    window.scrollTo({ top, behavior: "auto" });
+  }, [isEmbedded]);
+
   const selectInteraction = useCallback(
     (parentIdx: number, metricIdx: number, parentsData: any[]) => {
-      preserveScroll(() => {
-        setSelectedParentIndex(parentIdx);
-        setSelectedMetricIndex(metricIdx);
+      // Selections should always land at the panel top instead of inheriting
+      // the previous scroll position (or the editor autofocus position).
+      scrollPanelToTop();
+      setSelectedParentIndex(parentIdx);
+      setSelectedMetricIndex(metricIdx);
 
-        const parent = parentsData[parentIdx];
-        if (!parent) return;
+      const parent = parentsData[parentIdx];
+      if (!parent) return;
 
-        const metric = parent.metrics[metricIdx];
-        if (!metric) return;
+      const metric = parent.metrics[metricIdx];
+      if (!metric) return;
 
-        const pd = metric.data || {};
-        // Get history from metric data or parent's conversation history
-        const history = pd.history || parent.conversationHistory || [];
-        const metricKey = `${parent.id}:${metricIdx}:${metric.timestamp ?? ""}`;
+      const pd = metric.data || {};
+      // Get history from metric data or parent's conversation history
+      const history = pd.history || parent.conversationHistory || [];
+      const metricKey = `${parent.id}:${metricIdx}:${metric.timestamp ?? ""}`;
 
-        setSelectedInteraction({
-          id: metric.id || metricKey,
-          parentId: parent.id,
-          metricIndex: metricIdx,
-          // ADR-0009 / observability: every metric carries event_type +
-          // data. Surface both so the inspector can render type-specific
-          // payloads (helm_shift, model_call, etc.) rather than treating
-          // every entry as a model_call (the historical default that
-          // produced "[N] Interaction" placeholder rows with empty
-          // prompt fields for helm_shift events).
-          event_type: metric.event_type || "model_call",
-          raw_data: pd,
-          data: {
-            user_prompt: pd.user_prompt || pd.prompt || "",
-            system_prompt: pd.system_prompt || "",
-            response: pd.response || "",
-            model: pd.model || "",
-            request_model: pd.request_model || "",
-            provider: pd.provider || "",
-            history: history,
-            tools: Array.isArray(pd.tools) ? pd.tools : [],
-            tool_names: Array.isArray(pd.tool_names) ? pd.tool_names : [],
-            tool_calls: Array.isArray(pd.tool_calls) ? pd.tool_calls : [],
-            finish_reason: pd.finish_reason || "",
-            called_by: pd.called_by || "",
-            usage: pd.usage || null,
-            temperature: typeof pd.temperature === "number" ? pd.temperature : undefined,
-            max_tokens: typeof pd.max_tokens === "number" ? pd.max_tokens : undefined,
-            tool_choice: pd.tool_choice,
-            parallel_tool_calls:
-              typeof pd.parallel_tool_calls === "boolean"
-                ? pd.parallel_tool_calls
-                : undefined,
-          },
-        });
-        setTestResult(null);
+      setSelectedInteraction({
+        id: metric.id || metricKey,
+        parentId: parent.id,
+        metricIndex: metricIdx,
+        // ADR-0009 / observability: every metric carries event_type +
+        // data. Surface both so the inspector can render type-specific
+        // payloads (helm_shift, model_call, etc.) rather than treating
+        // every entry as a model_call (the historical default that
+        // produced "[N] Interaction" placeholder rows with empty
+        // prompt fields for helm_shift events).
+        event_type: metric.event_type || "model_call",
+        raw_data: pd,
+        data: {
+          user_prompt: pd.user_prompt || pd.prompt || "",
+          system_prompt: pd.system_prompt || "",
+          response: pd.response || "",
+          model: pd.model || "",
+          request_model: pd.request_model || "",
+          provider: pd.provider || "",
+          history: history,
+          tools: Array.isArray(pd.tools) ? pd.tools : [],
+          tool_names: Array.isArray(pd.tool_names) ? pd.tool_names : [],
+          tool_calls: Array.isArray(pd.tool_calls) ? pd.tool_calls : [],
+          finish_reason: pd.finish_reason || "",
+          called_by: pd.called_by || "",
+          usage: pd.usage || null,
+          temperature: typeof pd.temperature === "number" ? pd.temperature : undefined,
+          max_tokens: typeof pd.max_tokens === "number" ? pd.max_tokens : undefined,
+          tool_choice: pd.tool_choice,
+          parallel_tool_calls:
+            typeof pd.parallel_tool_calls === "boolean"
+              ? pd.parallel_tool_calls
+              : undefined,
+        },
       });
+      setTestResult(null);
     },
-    [],
+    [scrollPanelToTop],
   );
 
   const extractUserIdsFromLogs = useCallback((logs: any[]) => {
@@ -420,7 +474,8 @@ export function DebugInteractions({
       .map((log: any) => {
         const interactionData = log.log_data?.interaction_data || {};
         const metrics = (interactionData.observability_metrics || []).filter(
-          (m: any) => !isHarnessJournalMetric(m),
+          (m: any) =>
+            !isHarnessJournalMetric(m) && m?.event_type !== "model_attempt",
         );
         const utterance = interactionData.utterance;
         const conversationHistory =
@@ -482,8 +537,16 @@ export function DebugInteractions({
 
   const initializeDebugSession = useCallback(async () => {
     initialLoadDone.current = false;
+    appliedFilterKeyRef.current = null;
     setLoading(true);
     setError(null);
+    // Drop the previous agent's directory so a stale list never renders
+    // while the new one loads. The picker is hidden during loading.
+    setAllUsers([]);
+    setUsersTotal(0);
+    setUsersTruncated(false);
+    setKnownUserIds([]);
+    setUserNamesByUserId({});
     // Don't reset selectedUserId to preserve filters on refresh
 
     let agentsData;
@@ -548,22 +611,47 @@ export function DebugInteractions({
       setImproveProvider(defaultProvider);
       setModelAction(lmActions[defaultProvider] || null);
 
-      const logsResponse = await apiClient.getLogs({
-        category: "INTERACTION",
-        agent_id: targetAgent.id,
-        user_id: selectedUserIdRef.current ?? undefined,
-        page: 1,
-        page_size: pageSizeRef.current,
-      });
+      setUsersLoading(true);
+      const [logsResponse, directory] = await Promise.all([
+        apiClient.getLogs({
+          category: "INTERACTION",
+          agent_id: targetAgent.id,
+          user_id: selectedUserIdRef.current ?? undefined,
+          page: 1,
+          page_size: pageSizeRef.current,
+        }),
+        // The directory is admin-only; a non-admin session must not break
+        // the interaction view, so failures degrade to log-derived ids.
+        apiClient
+          .getAllUsers(targetAgent.id)
+          .catch(() => ({ users: [], total: 0, truncated: false })),
+      ]);
 
       setPagination(logsResponse.pagination);
 
       const parents = mapLogsToParents(logsResponse.logs || []);
       setParentInteractions(parents);
 
+      setAllUsers(directory.users);
+      setUsersTotal(directory.total);
+      setUsersTruncated(directory.truncated);
+      setUserNamesByUserId((prev) => {
+        const next = { ...prev };
+        for (const user of directory.users) {
+          if (user.name) next[user.userId] = user.name;
+        }
+        return next;
+      });
+
       const userIds = extractUserIdsFromLogs(logsResponse.logs || []);
       setKnownUserIds((prev) =>
-        [...new Set([...prev, ...userIds])].sort()
+        [
+          ...new Set([
+            ...prev,
+            ...directory.users.map((user) => user.userId),
+            ...userIds,
+          ]),
+        ].sort(),
       );
 
       if (parents.length > 0) {
@@ -571,6 +659,9 @@ export function DebugInteractions({
         const latestMetricIdx = parents[latestParentIdx].metrics.length - 1;
         selectInteraction(latestParentIdx, latestMetricIdx, parents);
       }
+      appliedFilterKeyRef.current = `${targetAgent.id}|${
+        selectedUserIdRef.current ?? ""
+      }|${pageSizeRef.current}`;
       initialLoadDone.current = true;
     } catch (err: any) {
       console.error(err);
@@ -584,6 +675,7 @@ export function DebugInteractions({
       }
     } finally {
       setLoading(false);
+      setUsersLoading(false);
     }
   }, [selectInteraction, mapLogsToParents, extractUserIdsFromLogs]);
 
@@ -593,6 +685,33 @@ export function DebugInteractions({
     if (!selectedUserId) return parentInteractions;
     return parentInteractions.filter((p) => p.user_id === selectedUserId);
   }, [parentInteractions, selectedUserId]);
+
+  const interactionOptions = useMemo(() => {
+    return effectiveParents.map((p, idx) => {
+      const showUser =
+        knownUserIds.length > 1 && !selectedUserId && Boolean(p.user_id);
+      const userName = p.user_id ? userNamesByUserId[p.user_id] : undefined;
+      const userLabel = p.user_id
+        ? userName
+          ? `${userName} (${p.user_id})`
+          : p.user_id
+        : "";
+      const prefix = showUser ? `[${userLabel}] ` : "";
+      const text = p.utterance || "(no utterance)";
+      return {
+        value: idx,
+        label: `[${idx + 1}] ${prefix}${truncate(text, showUser ? 80 : 100)}`,
+        searchText: [text, p.user_id || "", userLabel, String(idx + 1)].join(
+          " ",
+        ),
+      };
+    });
+  }, [
+    effectiveParents,
+    knownUserIds,
+    selectedUserId,
+    userNamesByUserId,
+  ]);
 
   const selectedMetricToolCalls = useMemo(() => {
     if (selectedParentIndex == null || selectedMetricIndex == null) return [];
@@ -700,19 +819,6 @@ export function DebugInteractions({
     initializeDebugSession();
   }, [initializeDebugSession]);
 
-  const userIdsForNameLookup = useMemo(() => {
-    const s = new Set(knownUserIds);
-    if (selectedUserId) s.add(selectedUserId);
-    return [...s].sort();
-  }, [knownUserIds, selectedUserId]);
-
-  useEffect(() => {
-    if (!targetAgentId || userIdsForNameLookup.length === 0) return;
-    apiClient.getUsers(targetAgentId, userIdsForNameLookup).then((users) => {
-      setUserNamesByUserId((prev) => ({ ...prev, ...users }));
-    });
-  }, [targetAgentId, userIdsForNameLookup.join(",")]);
-
   useEffect(() => {
     if (effectiveParents.length === 0) {
       setSelectedParentIndex(null);
@@ -748,10 +854,15 @@ export function DebugInteractions({
   }, [effectiveParents, selectedUserId]);
 
   useEffect(() => {
-    if (!initialLoadDone.current || !targetAgentIdRef.current) return;
+    const agentId = targetAgentIdRef.current;
+    if (!initialLoadDone.current || !agentId) return;
+    // Guard on the applied agent/user/page-size tuple rather than on the
+    // refresh function identity: the identity changes when the agent id is
+    // resolved, which otherwise refetched page 1 right after the initial load.
+    const key = `${agentId}|${selectedUserId ?? ""}|${pageSize}`;
+    if (appliedFilterKeyRef.current === key) return;
+    appliedFilterKeyRef.current = key;
     refreshInteractionLogsPage1();
-    // Intentionally omit targetAgentId: initial session load already fetches when it becomes set.
-    // Refetch only when user filter or page size changes after the first load.
   }, [selectedUserId, pageSize, refreshInteractionLogsPage1]);
 
   useEffect(() => {
@@ -774,7 +885,11 @@ export function DebugInteractions({
       selectedInteraction.id !== lastFocusedInteractionId.current
     ) {
       lastFocusedInteractionId.current = selectedInteraction.id;
-      setTimeout(() => userRef.current?.focus?.(), 0);
+      // Focus without letting the browser scroll the mid-page editor into view.
+      setTimeout(
+        () => userRef.current?.focus?.({ preventScroll: true }),
+        0,
+      );
     } else if (!selectedInteraction) {
       lastFocusedInteractionId.current = null;
     }
@@ -1202,6 +1317,43 @@ export function DebugInteractions({
     return name ? `${name} (${userId})` : userId;
   };
 
+  const userSelectOptions = useMemo(() => {
+    const byId = new Map<
+      string,
+      { value: string; label: string; searchText: string }
+    >();
+    for (const user of allUsers) {
+      byId.set(user.userId, {
+        value: user.userId,
+        label: user.name ? `${user.name} (${user.userId})` : user.userId,
+        searchText: `${user.name ?? ""} ${user.userId}`,
+      });
+    }
+    // Keep users seen in logs (or a stale persisted filter) selectable even
+    // when the directory is unavailable.
+    for (const id of knownUserIds) {
+      if (byId.has(id)) continue;
+      const name = userNamesByUserId[id];
+      byId.set(id, {
+        value: id,
+        label: name ? `${name} (${id})` : id,
+        searchText: `${name ?? ""} ${id}`,
+      });
+    }
+    if (selectedUserId && !byId.has(selectedUserId)) {
+      const name = userNamesByUserId[selectedUserId];
+      byId.set(selectedUserId, {
+        value: selectedUserId,
+        label: name ? `${name} (${selectedUserId})` : selectedUserId,
+        searchText: `${name ?? ""} ${selectedUserId}`,
+      });
+    }
+    const entries = Array.from(byId.values()).sort((a, b) =>
+      a.label.localeCompare(b.label),
+    );
+    return [{ value: "", label: "All users", searchText: "all users" }, ...entries];
+  }, [allUsers, knownUserIds, userNamesByUserId, selectedUserId]);
+
   const effectiveDarkMode = isEmbedded ? appTheme === "dark" : darkMode;
 
   useEffect(() => {
@@ -1308,6 +1460,7 @@ export function DebugInteractions({
 
   const content = (
     <div
+      ref={panelRootRef}
       className={`${isEmbedded ? `rounded-lg shadow-xl w-full h-full max-w-[95vw] max-h-[95vh] flex flex-col ${effectiveDarkMode ? "bg-zinc-900 text-zinc-100" : "bg-white"}` : `min-h-screen p-6 ${effectiveDarkMode ? "bg-zinc-900 text-zinc-100" : "bg-zinc-50 text-zinc-900"}`}`}
       onClick={(e) => isEmbedded && e.stopPropagation()}
     >
@@ -1393,39 +1546,42 @@ export function DebugInteractions({
           {/* Interaction Selector */}
           {!loading &&
             (parentInteractions.length > 0 ||
+              userSelectOptions.length > 1 ||
               (selectedUserId && initialLoadDone.current)) && (
             <div
               className={`rounded-lg shadow-sm p-4 mb-6 border ${effectiveDarkMode ? "bg-zinc-800 border-zinc-700" : "bg-white border-zinc-200"}`}
             >
               <div className="mb-4 flex flex-col gap-4 xl:flex-row xl:flex-wrap xl:items-end xl:justify-between max-w-5xl">
                 <div className="flex flex-col sm:flex-row gap-4 flex-1 min-w-0">
-                {(knownUserIds.length > 0 || selectedUserId) && (
-                  <div>
-                    <label className={`block text-sm font-medium mb-2 ${effectiveDarkMode ? "text-zinc-300" : ""}`}>
+                {(userSelectOptions.length > 1 || selectedUserId) && (
+                  <div className="min-w-0 max-w-sm flex-1">
+                    <label
+                      htmlFor="debug-user-select"
+                      className={`block text-sm font-medium mb-2 ${effectiveDarkMode ? "text-zinc-300" : ""}`}
+                    >
                       User
                     </label>
-                    <select
-                      className={`w-full max-w-xs p-2 rounded text-sm ${debugCodePanelClass(effectiveDarkMode)}`}
+                    <SearchableSelect<string>
+                      id="debug-user-select"
+                      ariaLabel="Users"
                       value={selectedUserId ?? ""}
-                      onChange={(e) => {
-                        const v = e.target.value || null;
-                        setSelectedUserId(v);
-                        setDebugInteractionsUserFilter(v);
+                      options={userSelectOptions}
+                      onChange={(v) => {
+                        const next = v === "" ? null : v;
+                        setSelectedUserId(next);
+                        setDebugInteractionsUserFilter(next);
                       }}
-                    >
-                      <option value="">All users</option>
-                      {selectedUserId &&
-                        !knownUserIds.includes(selectedUserId) && (
-                          <option value={selectedUserId}>
-                            {formatUserLabel(selectedUserId)}
-                          </option>
-                        )}
-                      {[...knownUserIds].sort().map((id) => (
-                        <option key={id} value={id}>
-                          {formatUserLabel(id)}
-                        </option>
-                      ))}
-                    </select>
+                      disabled={loading || deletingUser}
+                      isDark={effectiveDarkMode}
+                      emptyMessage="No matching users"
+                      footerHint={
+                        usersLoading
+                          ? "Loading users…"
+                          : usersTruncated
+                            ? `Showing first ${allUsers.length} of ${usersTotal} users`
+                            : undefined
+                      }
+                    />
                   </div>
                 )}
                 <div>
@@ -1504,63 +1660,93 @@ export function DebugInteractions({
                   No interactions for this user in the current view.
                 </p>
               ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-4">
                 <div>
-                  <label className={`block text-sm font-medium mb-2 ${effectiveDarkMode ? "text-zinc-300" : ""}`}>
+                  <label
+                    htmlFor="debug-interaction-select"
+                    className={`block text-sm font-medium mb-2 ${effectiveDarkMode ? "text-zinc-300" : ""}`}
+                  >
                     Interaction
                   </label>
-                  <select
-                    className={`w-full p-2 rounded text-sm ${debugCodePanelClass(effectiveDarkMode)}`}
-                    value={selectedParentIndex ?? ""}
-                    onChange={(e) =>
-                      selectInteraction(
-                        parseInt(e.target.value),
-                        0,
-                        effectiveParents,
-                      )
+                  <SearchableSelect
+                    id="debug-interaction-select"
+                    ariaLabel="Interactions"
+                    value={selectedParentIndex}
+                    options={interactionOptions}
+                    onChange={(idx) =>
+                      selectInteraction(idx, 0, effectiveParents)
                     }
-                  >
-                    {effectiveParents.map((p, idx) => (
-                      <option key={p.id || idx} value={idx}>
-                        [{idx + 1}]{" "}
-                        {knownUserIds.length > 1 && !selectedUserId && p.user_id
-                          ? `[${formatUserLabel(p.user_id)}] `
-                          : ""}
-                        {truncate(
-                          p.utterance || "(no utterance)",
-                          knownUserIds.length > 1 && !selectedUserId ? 80 : 100,
-                        )}
-                      </option>
-                    ))}
-                  </select>
+                    placeholder={
+                      interactionOptions.length > 0
+                        ? "Select interaction"
+                        : "No interactions"
+                    }
+                    disabled={loading || interactionOptions.length === 0}
+                    isDark={effectiveDarkMode}
+                    emptyMessage="No matching interactions"
+                    footerHint={
+                      hasMorePages
+                        ? "Load more interactions below to search older entries."
+                        : undefined
+                    }
+                  />
                 </div>
 
-                <div>
-                  <label className={`block text-sm font-medium mb-2 ${effectiveDarkMode ? "text-zinc-300" : ""}`}>
-                    Response
-                  </label>
-                  <select
-                    className={`w-full p-2 rounded text-sm ${debugCodePanelClass(effectiveDarkMode)}`}
-                    value={selectedMetricIndex ?? ""}
-                    onChange={(e) =>
-                      selectInteraction(
-                        selectedParentIndex!,
-                        parseInt(e.target.value),
-                        effectiveParents,
-                      )
-                    }
-                    disabled={selectedParentIndex === null}
-                  >
-                    {selectedParentIndex !== null &&
-                      effectiveParents[selectedParentIndex]?.metrics.map(
-                        (m: any, mi: number) => (
-                          <option key={mi} value={mi}>
-                            [{mi + 1}] {truncate(formatMetricLabel(m), 100)}
-                          </option>
-                        ),
-                      )}
-                  </select>
-                </div>
+                {selectedParentIndex !== null &&
+                  (effectiveParents[selectedParentIndex]?.metrics?.length ?? 0) >
+                    0 && (
+                    <div>
+                      <label
+                        className={`block text-sm font-medium mb-2 ${effectiveDarkMode ? "text-zinc-300" : ""}`}
+                      >
+                        Responses
+                      </label>
+                      <div
+                        role="group"
+                        aria-label="Responses"
+                        className="flex flex-col gap-1.5 max-h-60 overflow-y-auto"
+                      >
+                        {effectiveParents[selectedParentIndex].metrics.map(
+                          (m: any, mi: number) => {
+                            const active = mi === selectedMetricIndex;
+                            const label = formatMetricResponseLabel(m);
+                            return (
+                              <button
+                                key={mi}
+                                type="button"
+                                aria-pressed={active}
+                                disabled={loading}
+                                title={label}
+                                onClick={() =>
+                                  selectInteraction(
+                                    selectedParentIndex,
+                                    mi,
+                                    effectiveParents,
+                                  )
+                                }
+                                className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md border text-xs font-mono text-left transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
+                                  active
+                                    ? effectiveDarkMode
+                                      ? "bg-zinc-600 text-white border-zinc-500"
+                                      : "bg-zinc-800 text-white border-zinc-800"
+                                    : effectiveDarkMode
+                                      ? "bg-zinc-900 text-zinc-300 border-zinc-600 hover:bg-zinc-700"
+                                      : "bg-white text-zinc-700 border-zinc-300 hover:bg-zinc-100"
+                                }`}
+                              >
+                                <span className="flex-shrink-0 opacity-70">
+                                  [{mi + 1}]
+                                </span>
+                                <span className="min-w-0 flex-1 truncate">
+                                  {label}
+                                </span>
+                              </button>
+                            );
+                          },
+                        )}
+                      </div>
+                    </div>
+                  )}
               </div>
               )}
               {hasMorePages && (

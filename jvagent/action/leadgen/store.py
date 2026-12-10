@@ -2,41 +2,35 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
+import re
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Optional
 
 from jvspatial.core import Node
 from jvspatial.core.annotations import attribute, compound_index
 
+from jvagent.memory.lock_manager import get_user_lock_manager
+
 if TYPE_CHECKING:
     from jvagent.memory.user import User
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_REQUIRED_FIELDS: List[str] = [
-    "full_name",
-    "organization",
-    "email",
-    "phone",
-]
+#: No default field vocabulary: the skill spec is the only source of field
+#: names. A record created without an explicit list carries no required fields.
+DEFAULT_REQUIRED_FIELDS: List[str] = []
+_NATIVE_RECEIPT_KEY = "_leadgen_native_capture_receipt"
+_SYNC_RECEIPTS_KEY = "_leadgen_destination_receipts"
+_PRIVATE_FRONTMATTER = (_NATIVE_RECEIPT_KEY, _SYNC_RECEIPTS_KEY)
 
-DEFAULT_OPTIONAL_FIELDS: List[str] = [
-    "project_description",
-    "project_location",
-    "contact_role",
-    "company_industry",
-    "company_size",
-    "project_budget",
-    "project_timeline",
-    "project_pain_points",
-    "current_tools",
-    "communication_preference",
-    "quote_items",
-    "order_items",
-    "feedback",
-]
+
+async def lead_profile_lock(user: User) -> asyncio.Lock:
+    return await get_user_lock_manager().acquire(
+        f"lead-profile:{getattr(user, 'id', user.user_id)}"
+    )
 
 
 @compound_index(
@@ -103,6 +97,7 @@ class LeadRecord(Node):
     user_id: str = attribute(indexed=True, default="")
     status: str = attribute(default="active")
     enrichment_status: str = attribute(default="none")
+    native_capture_receipt: str = attribute(default="")
     yaml_frontmatter: str = attribute(default="{}")
     required_fields: str = attribute(default="")
     missing_fields: str = attribute(default="")
@@ -110,13 +105,45 @@ class LeadRecord(Node):
     last_updated: Optional[datetime] = attribute(default=None)
     created_at: datetime = attribute(default_factory=lambda: datetime.now(timezone.utc))
 
-    def get_yaml(self) -> Dict[str, Any]:
+    def _load_frontmatter(self) -> Dict[str, Any]:
         try:
-            return json.loads(self.yaml_frontmatter or "{}")
+            data = json.loads(self.yaml_frontmatter or "{}")
         except json.JSONDecodeError:
             return {}
+        return data if isinstance(data, dict) else {}
+
+    def get_yaml(self) -> Dict[str, Any]:
+        data = self._load_frontmatter()
+        for key in _PRIVATE_FRONTMATTER:
+            data.pop(key, None)
+        return data
+
+    def get_sync_receipts(self) -> Any:
+        return self._load_frontmatter().get(_SYNC_RECEIPTS_KEY, {})
+
+    async def set_sync_receipts(self, receipts: dict[str, dict[str, str]]) -> None:
+        data = self._load_frontmatter()
+        data[_SYNC_RECEIPTS_KEY] = receipts
+        self.yaml_frontmatter = json.dumps(data, indent=2, default=str)
+        await self.save()
+
+    def get_native_capture_receipt(self) -> Optional[str]:
+        data = self._load_frontmatter()
+        receipt = data.get(_NATIVE_RECEIPT_KEY, self.native_capture_receipt)
+        if not isinstance(receipt, str) or not re.fullmatch(r"[0-9a-f]{64}", receipt):
+            return None
+        if self.native_capture_receipt and self.native_capture_receipt != receipt:
+            return None
+        return receipt
 
     async def set_yaml(self, data: Dict[str, Any]) -> None:
+        data = {
+            key: value for key, value in data.items() if key not in _PRIVATE_FRONTMATTER
+        }
+        current = self._load_frontmatter()
+        for key in _PRIVATE_FRONTMATTER:
+            if key in current:
+                data[key] = current[key]
         self.yaml_frontmatter = json.dumps(data, indent=2, default=str)
         self.last_updated = datetime.now(timezone.utc)
         await self.save()
@@ -144,10 +171,31 @@ class LeadRecord(Node):
                 missing.append(field)
         return missing
 
-    async def update_yaml(self, updates: Dict[str, Any]) -> bool:
+    async def update_state(self, updates: Dict[str, Any]) -> bool:
+        """Merge underscore-only state keys without marking the lead changed.
+
+        ``update_yaml`` sets ``changed=True`` for every underscore key, which
+        would drive an auto-sync and a "Set:" summary line on a turn that saved
+        no lead field. State bookkeeping must not do that.
+        """
         current = self.get_yaml()
+        merged = dict(current)
+        for key, value in updates.items():
+            if str(key).startswith("_"):
+                merged[key] = value
+        if merged == current:
+            return False
+        await self.set_yaml(merged)
+        return False
+
+    async def update_yaml(
+        self, updates: Dict[str, Any], *, native_capture_receipt: Optional[str] = None
+    ) -> bool:
+        current = self._load_frontmatter()
         changed = False
         for key, value in updates.items():
+            if key in _PRIVATE_FRONTMATTER:
+                continue
             if key.startswith("_"):
                 current[key] = value
                 changed = True
@@ -155,8 +203,14 @@ class LeadRecord(Node):
             if current.get(key) != value:
                 current[key] = value
                 changed = True
+        if native_capture_receipt is not None:
+            self.native_capture_receipt = native_capture_receipt
+            # Older LeadRecord serializers preserve frontmatter during capture.
+            current[_NATIVE_RECEIPT_KEY] = native_capture_receipt
+        if changed or native_capture_receipt is not None:
+            self.yaml_frontmatter = json.dumps(current, indent=2, default=str)
         if changed:
-            await self.set_yaml(current)
+            self.last_updated = datetime.now(timezone.utc)
             missing = self.get_missing_fields()
             self.missing_fields = ", ".join(missing)
             total = len(self.get_required_fields())
@@ -167,6 +221,7 @@ class LeadRecord(Node):
                 self.enrichment_status = "partial"
             else:
                 self.enrichment_status = "none"
+        if changed or native_capture_receipt is not None:
             await self.save()
         return changed
 
@@ -232,13 +287,27 @@ class LeadRecord(Node):
             record = await cls.find_one(user_node_id=user_node_id)
             if record:
                 return record
-        return await user.node(node=LeadRecord, direction="out")
+        legacy = await user.node(node=LeadRecord, direction="out")
+        if legacy is not None and (
+            (legacy.user_node_id and legacy.user_node_id != user.id)
+            or (
+                not legacy.user_node_id
+                and legacy.user_id
+                and legacy.user_id != user.user_id
+            )
+        ):
+            raise ValueError("Lead profile ownership conflicts with its user edge")
+        return legacy
 
     @classmethod
     async def get_or_create_for_user(
         cls, user: "User", required_fields: Optional[List[str]] = None
     ) -> "LeadRecord":
-        field_list = required_fields or list(DEFAULT_REQUIRED_FIELDS)
+        field_list = (
+            list(required_fields)
+            if required_fields is not None
+            else list(DEFAULT_REQUIRED_FIELDS)
+        )
         fields_csv = ", ".join(field_list)
 
         existing = await cls.get_for_user(user)
@@ -248,7 +317,7 @@ class LeadRecord(Node):
                 existing.user_node_id = user.id
                 await existing.save()
             current = existing._get_list_field("required_fields")
-            if required_fields and current != field_list:
+            if required_fields is not None and current != field_list:
                 existing.required_fields = fields_csv
                 missing = existing.get_missing_fields()
                 existing.missing_fields = ", ".join(missing)

@@ -1,6 +1,9 @@
 """Per-service MCP OAuth setup list on MCPOAuthAction."""
 
+from pathlib import Path
 from types import SimpleNamespace
+
+import pytest
 
 from jvagent.action.mcp_oauth.endpoints import _redirect_uri_for_server
 from jvagent.action.mcp_oauth.mcp_oauth_action import (
@@ -517,3 +520,127 @@ def test_same_email_microsoft_keeps_outlook_and_onedrive_tokens():
     assert tok["service_tokens"]["onedrive"]["refresh_token"] == "rt-files"
     assert "Files.ReadWrite.All" not in tok["service_tokens"]["outlook"]["scopes"]
     assert "Mail.Send" not in tok["service_tokens"]["onedrive"]["scopes"]
+
+
+async def test_integral_exchange_stores_resolved_identity(monkeypatch):
+    from types import SimpleNamespace
+
+    from jvagent.action.mcp_oauth import endpoints as ep
+
+    async def fake_exchange(meta, **kwargs):
+        assert kwargs["client_id"] == "cid"
+        return {"access_token": "tok", "expires_in": 3600}
+
+    async def fake_identity(mcp_url, access_token, meta=None):
+        assert access_token == "tok"
+        return {"email": "admin@integral.com"}
+
+    saved = {}
+
+    class FakeAction:
+        id = "owner"
+
+        async def save_oauth_token(self, server, account, payload):
+            saved.update(server=server, account=account, payload=payload)
+
+    monkeypatch.setattr(ep, "exchange_authorization_code", fake_exchange)
+    monkeypatch.setattr(ep, "resolve_token_identity", fake_identity)
+
+    record = SimpleNamespace(
+        code_verifier="v",
+        redirect_uri="https://a/cb",
+        registration={
+            "owner": "owner",
+            "client_id": "cid",
+            "mcp_url": "https://core.example.com/api/mcp",
+            "token_endpoint": "https://core.example.com/api/oauth/token",
+            "scope": "read",
+        },
+    )
+    account, label = await ep._exchange_integral_code(
+        FakeAction(), "code", record, "integral"
+    )
+
+    assert saved["server"] == "integral_core"
+    assert saved["account"] == "integral"
+    assert saved["payload"]["email"] == "admin@integral.com"
+    assert "display_name" not in saved["payload"]
+    assert account == "admin@integral.com"
+    assert label == "Integral"
+
+
+@pytest.mark.asyncio
+async def test_setup_uses_the_owning_agents_enabled_mcp_action(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from jvagent.action.mcp.mcp_action import MCPAction
+    from jvagent.action.mcp_oauth.mcp_oauth_action import MCPOAuthAction
+
+    action = MCPOAuthAction()
+    sibling = AsyncMock(
+        return_value=SimpleNamespace(
+            servers=[{"name": "integral_core", "auth": {"type": "oauth"}}]
+        )
+    )
+    monkeypatch.setattr(MCPOAuthAction, "get_action", sibling)
+    monkeypatch.setattr(
+        MCPOAuthAction, "_enabled_action_services", AsyncMock(return_value=set())
+    )
+    monkeypatch.setenv("JVAGENT_PUBLIC_BASE_URL", BASE)
+    await action._apply_env_defaults()
+    sibling.assert_awaited_once_with(MCPAction)
+    assert {item["server"] for item in action.oauth_setup} == {"integral_core"}
+    sibling.return_value = None
+    await action._apply_env_defaults()
+    assert "integral_core" not in {item["server"] for item in action.oauth_setup}
+
+
+@pytest.mark.asyncio
+async def test_integral_accounts_and_refreshes_are_scoped_to_the_agent(
+    test_db: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+    import json
+    from unittest.mock import AsyncMock
+
+    from jvspatial.core.context import GraphContext
+    from jvspatial.db.jsondb import JsonDB
+
+    from jvagent.action.mcp.integral_oauth_auth import _load_token_node
+    from jvagent.action.mcp_oauth import mcp_oauth_action
+    from jvagent.action.mcp_oauth.mcp_oauth_action import MCPOAuthAction
+    from jvagent.action.mcp_oauth.mcp_oauth_node import MCPOAuthToken
+    from jvagent.core.app import App
+
+    db = JsonDB(base_path=str(test_db))
+    ctx = GraphContext(db)
+    monkeypatch.setattr(mcp_oauth_action, "_get_ctx", AsyncMock(return_value=ctx))
+    manager = SimpleNamespace(get_database=lambda: db)
+    monkeypatch.setattr("jvspatial.db.get_database_manager", lambda: manager)
+    monkeypatch.setattr(App, "get", AsyncMock(return_value=None))
+    old = MCPOAuthToken(
+        server_name="integral_core", account_name="work", token_json='{"token":"old"}'
+    )
+    await old.set_context(ctx)
+    await old.save()
+    first = MCPOAuthAction(agent_id="agent-a")
+    second = MCPOAuthAction(agent_id="agent-b")
+    assert await first.get_oauth_token("integral_core", "work") is None
+    await asyncio.gather(
+        first.save_oauth_token("integral_core", "work", {"token": "first"}),
+        second.save_oauth_token("integral_core", "work", {"token": "second"}),
+    )
+    for action, label in [(first, "first"), (second, "second")]:
+        node, payload = await _load_token_node("integral_core", "work", action.agent_id)
+        assert node.owner_agent_id == action.agent_id
+        assert payload == {"token": label}
+        rows = await action.list_oauth_tokens("integral_core")
+        assert [(r["account_name"], r["token"], r["node"].id) for r in rows] == [
+            ("work", payload, node.id)
+        ]
+    assert json.loads(
+        (await ctx.find_nodes(MCPOAuthToken, {"id": old.id}))[0].token_json
+    ) == {"token": "old"}

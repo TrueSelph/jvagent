@@ -4,6 +4,8 @@ import json
 
 import pytest
 
+from jvagent.action.mcp import integral_oauth_auth as ioa
+from jvagent.action.mcp_oauth import endpoints
 from jvagent.action.mcp_oauth import integral_provider as ip
 from jvagent.action.mcp_oauth.mcp_oauth_action import build_oauth_setup
 
@@ -319,3 +321,237 @@ def test_resolve_scopes_from_auth_precedence(monkeypatch):
         )
         == "entry.create"
     )
+
+
+async def test_resolve_token_identity_reads_core_account_email(monkeypatch):
+    """The panel label comes from Core, not the storage key ``integral``."""
+    seen = {}
+
+    class _Client:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def get(self, url, headers=None):
+            seen["url"] = url
+            seen["auth"] = (headers or {}).get("Authorization")
+            return _Resp(
+                200,
+                {
+                    "user": {
+                        "email": "admin@integral.com",
+                        "display_name": "Admin",
+                        "active_workspace_id": "n.Workspace.1",
+                    }
+                },
+            )
+
+    monkeypatch.setattr(ip.httpx, "AsyncClient", _Client)
+    identity = await ip.resolve_token_identity(MCP_URL, "tok", AS_META)
+
+    assert identity == {"email": "admin@integral.com"}
+    assert seen["url"] == f"{ORIGIN}/api/auth/me"
+    assert seen["auth"] == "Bearer tok"
+
+
+async def test_resolve_token_identity_without_token_is_empty():
+    assert await ip.resolve_token_identity(MCP_URL, "") == {}
+
+
+async def test_resolve_token_identity_falls_back_on_error(monkeypatch):
+    class _Boom:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def get(self, url, headers=None):
+            raise RuntimeError("core unreachable")
+
+    monkeypatch.setattr(ip.httpx, "AsyncClient", _Boom)
+    assert await ip.resolve_token_identity(MCP_URL, "tok", AS_META) == {}
+
+
+# ---------------------------------------------------------------------------
+# Reconnect self-healing
+# ---------------------------------------------------------------------------
+
+
+class _TokenNode:
+    def __init__(self, token_json: str):
+        self.token_json = token_json
+        self.updated = None
+        self.saved = False
+
+    async def save(self) -> None:
+        self.saved = True
+
+
+async def test_stored_token_from_other_core_is_refused_without_changing_storage(
+    monkeypatch,
+):
+    payload = {
+        "access_token": "at_old",
+        "token_uri": "http://127.0.0.1:9010/api/oauth/token",
+        "expiry": "2099-01-01T00:00:00+00:00",
+    }
+    node = _TokenNode(json.dumps(payload))
+
+    async def _load(server_name: str, account_name: str, owner_agent_id: str):
+        assert owner_agent_id == "agent-a"
+        return node, payload
+
+    monkeypatch.setattr(ioa, "_load_token_node", _load)
+    auth = ioa.IntegralOAuthAuth(
+        owner_agent_id="agent-a",
+        server_name=ip.INTEGRAL_SERVER,
+        account_name=ip.DEFAULT_ACCOUNT,
+        mcp_url="http://127.0.0.1:9007/api/mcp/",
+    )
+
+    with pytest.raises(ioa.IntegralOAuthNotConnectedError):
+        await auth._valid_token()
+
+    assert node.token_json == json.dumps(payload)
+    assert node.saved is False
+
+
+async def test_stored_token_from_current_core_is_used(monkeypatch):
+    payload = {
+        "access_token": "at_current",
+        "token_uri": "http://127.0.0.1:9007/api/oauth/token",
+        "expiry": "2099-01-01T00:00:00+00:00",
+    }
+    node = _TokenNode(json.dumps(payload))
+
+    async def _load(server_name: str, account_name: str, owner_agent_id: str):
+        assert owner_agent_id == "agent-a"
+        return node, payload
+
+    monkeypatch.setattr(ioa, "_load_token_node", _load)
+    auth = ioa.IntegralOAuthAuth(
+        owner_agent_id="agent-a",
+        server_name=ip.INTEGRAL_SERVER,
+        account_name=ip.DEFAULT_ACCOUNT,
+        mcp_url="http://127.0.0.1:9007/api/mcp/",
+    )
+
+    assert await auth._valid_token() == "at_current"
+    assert node.token_json == json.dumps(payload)
+
+
+async def test_integral_auth_start_forces_fresh_dcr(monkeypatch):
+    calls = {}
+
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    server = {"name": ip.INTEGRAL_SERVER, "url": MCP_URL, "auth": {"type": "oauth"}}
+    action = SimpleNamespace(
+        id="owner",
+        enabled=True,
+        get_action=AsyncMock(
+            return_value=SimpleNamespace(enabled=True, servers=[server])
+        ),
+    )
+    monkeypatch.setattr(
+        endpoints, "_get_mcp_oauth_action", AsyncMock(return_value=action)
+    )
+    monkeypatch.setattr(
+        endpoints, "_redirect_uri_for_server", lambda *_: f"{BASE}/callback"
+    )
+
+    async def _ensure(**kwargs):
+        calls.update(kwargs)
+        return "cid", AS_META
+
+    state = AsyncMock(return_value="opaque")
+    monkeypatch.setattr(endpoints, "ensure_registered_client", _ensure)
+    monkeypatch.setattr(endpoints, "create_oauth_state", state)
+    assert (await endpoints.get_mcp_auth_url(ip.INTEGRAL_SERVER)).status_code == 403
+    state.assert_not_awaited()
+    result = await endpoints.start_integral_connection("agent-a")
+    endpoints._get_mcp_oauth_action.assert_awaited_with("agent-a")
+    assert result["auth_url"].startswith(AUTHORIZE_URL)
+    assert state.await_args.kwargs["registration"]["client_id"] == "cid"
+    assert state.await_args.kwargs["registration"]["token_endpoint"] == TOKEN_URL
+    assert calls["force"] is True
+    assert calls["mcp_url"] == MCP_URL
+
+
+@pytest.mark.asyncio
+async def test_integral_auth_rechecks_service_binding_on_each_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import AsyncMock
+
+    token = {"access_token": "fixture", "token_uri": TOKEN_URL, "resource_url": MCP_URL}
+    current = {"mcp_services": ["integral"], "service_tokens": {"integral": token}}
+    withdrawn = {"mcp_services": [], "service_tokens": {"integral": token}}
+    other = {"service_tokens": {"other": token}}
+    load = AsyncMock(
+        side_effect=[
+            (object(), ioa._flatten_service_tokens(row))
+            for row in (current, withdrawn, other)
+        ]
+    )
+    monkeypatch.setattr(ioa, "_load_token_node", load)
+    client = ioa.IntegralOAuthAuth(mcp_url=MCP_URL)
+    assert await client._valid_token() == "fixture"
+    for _ in range(2):
+        with pytest.raises(ioa.IntegralOAuthNotConnectedError):
+            await client._valid_token()
+
+
+async def test_integral_callback_resolves_the_initiating_action(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    action = endpoints.MCPOAuthAction(agent_id="agent-b", enabled=True)
+    record = SimpleNamespace(
+        action_id=endpoints.mcp_oauth_state_action_id("integral", "integral"),
+        registration={"owner": action.id},
+    )
+    lookup = AsyncMock(return_value=action)
+    exchange = AsyncMock(return_value=("fixture", "Integral"))
+    clear = AsyncMock()
+    monkeypatch.setattr(
+        endpoints, "consume_oauth_state", AsyncMock(return_value=record)
+    )
+    monkeypatch.setattr(endpoints.MCPOAuthAction, "get", lookup)
+    monkeypatch.setattr(endpoints, "_exchange_integral_code", exchange)
+    monkeypatch.setattr(endpoints, "_clear_mcp_session", clear)
+
+    response = await endpoints.mcp_oauth_callback(ip.INTEGRAL_SERVER, "code", "state")
+    assert response.status_code == 200
+    lookup.assert_awaited_once_with(action.id)
+    exchange.assert_awaited_once_with(
+        action, "code", record, "integral", service="integral"
+    )
+    clear.assert_awaited_once_with(ip.INTEGRAL_SERVER, action.agent_id)
+
+
+@pytest.mark.asyncio
+async def test_refresh_error_does_not_publish_issuer_response(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install_fake(
+        monkeypatch,
+        post={
+            TOKEN_URL: _Resp(400, {"error_description": "private issuer diagnostic"})
+        },
+    )
+    with pytest.raises(ip.IntegralOAuthServiceError, match="HTTP 400") as failure:
+        await ip.refresh_access_token(AS_META, client_id="cid", refresh_token="rt")
+    assert "private issuer diagnostic" not in str(failure.value)

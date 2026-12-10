@@ -51,7 +51,7 @@ def build_oauth_setup(
     microsoft_enabled_services: Optional[Iterable[str]] = None,
     account: str = "integral",
 ) -> List[Dict[str, Any]]:
-    """Per-service OAuth endpoints for configured Google/Microsoft MCP servers."""
+    """Per-service OAuth endpoints for configured Google/Microsoft/Integral MCP servers."""
     from .hydrate import mcp_google_workspace_auth_url
     from .integral_provider import (
         INTEGRAL_LABEL,
@@ -170,6 +170,8 @@ def parse_mcp_oauth_state_action_id(action_id: str) -> tuple[str, str]:
 
 
 _BLOB_KEYS = (
+    "access_token",
+    "resource_url",
     "type",
     "refresh_token",
     "token",
@@ -598,11 +600,9 @@ class MCPOAuthAction(Action):
 
         servers: List[Any] = []
         try:
-            ctx = await _get_ctx()
             from jvagent.action.mcp.mcp_action import MCPAction
 
-            nodes = await ctx.find_nodes(MCPAction, {})
-            mcp_action = nodes[0] if nodes else None
+            mcp_action = await self.get_action(MCPAction)
             if mcp_action:
                 servers = list(getattr(mcp_action, "servers", None) or [])
         except Exception:
@@ -631,6 +631,14 @@ class MCPOAuthAction(Action):
     async def on_startup(self) -> None:
         await self._apply_env_defaults()
 
+    def _token_filters(self, server_name: str) -> Dict[str, str]:
+        filters = {"context.server_name": server_name}
+        if server_name == "integral_core":
+            if not self.agent_id:
+                raise ValueError("Integral OAuth credentials require an owning agent")
+            filters["context.owner_agent_id"] = self.agent_id
+        return filters
+
     async def save_oauth_token(
         self,
         server_name: str,
@@ -638,16 +646,31 @@ class MCPOAuthAction(Action):
         token_data: Dict[str, Any],
     ) -> None:
         """Create or update a token node in the graph database."""
+        if server_name == "integral_core":
+            from jvagent.core.async_locks import get_loop_lock
+
+            async with get_loop_lock(
+                f"integral-oauth:{self.agent_id}:{server_name}:{account_name}"
+            ):
+                await self._store_oauth_token(server_name, account_name, token_data)
+        else:
+            await self._store_oauth_token(server_name, account_name, token_data)
+
+    async def _store_oauth_token(
+        self, server_name: str, account_name: str, token_data: Dict[str, Any]
+    ) -> None:
         ctx = await _get_ctx()
         now = datetime.now(timezone.utc)
 
         # Search for existing token node
-        filters = {
-            "context.server_name": server_name,
-            "context.account_name": account_name,
-        }
+        filters = self._token_filters(server_name)
+        filters["context.account_name"] = account_name
         nodes = await ctx.find_nodes(MCPOAuthToken, filters)
 
+        if server_name == "integral_core" and len(nodes) > 1:
+            raise ValueError(
+                "Multiple Integral OAuth credentials match this agent and account"
+            )
         if nodes:
             node = nodes[0]
             node.token_json = json.dumps(token_data)
@@ -657,6 +680,7 @@ class MCPOAuthAction(Action):
             )
         else:
             node = MCPOAuthToken(
+                owner_agent_id=filters.get("context.owner_agent_id", ""),
                 server_name=server_name,
                 account_name=account_name,
                 token_json=json.dumps(token_data),
@@ -747,10 +771,8 @@ class MCPOAuthAction(Action):
         """Fetch the token data dictionary for a server/account pairing from the database."""
         ctx = await _get_ctx()
 
-        filters = {
-            "context.server_name": server_name,
-            "context.account_name": account_name,
-        }
+        filters = self._token_filters(server_name)
+        filters["context.account_name"] = account_name
         nodes = await ctx.find_nodes(MCPOAuthToken, filters)
         if not nodes:
             return None
@@ -768,9 +790,7 @@ class MCPOAuthAction(Action):
     async def list_oauth_tokens(self, server_name: str) -> List[Dict[str, Any]]:
         """Return ``{account_name, token}`` dicts for every token of ``server_name``."""
         ctx = await _get_ctx()
-        nodes = await ctx.find_nodes(
-            MCPOAuthToken, {"context.server_name": server_name}
-        )
+        nodes = await ctx.find_nodes(MCPOAuthToken, self._token_filters(server_name))
         out: List[Dict[str, Any]] = []
         for node in nodes or []:
             if not node.token_json:

@@ -12,6 +12,18 @@ import {
 import { saveConfig } from '../config/config'
 import type { LoginRequest } from '../types/api'
 
+export function loginErrorMessage(error: unknown): string {
+  const failure = error as { response?: { status?: number; data?: { detail?: unknown } }; code?: string; message?: string } | null
+  if (failure?.response?.status === 401) return 'Invalid email or password.'
+  if (failure?.code === 'ERR_NETWORK' || /Network Error|Failed to fetch/.test(failure?.message ?? '')) {
+    return 'Cannot connect to the agent. Check the server URL and try again.'
+  }
+  const detail = failure?.response?.data?.detail
+  if (typeof detail === 'string') return detail
+  if (Array.isArray(detail)) return 'Check your email address and login details.'
+  return failure?.message || 'Login failed'
+}
+
 interface AuthState {
   isAuthenticated: boolean
   loading: boolean
@@ -54,21 +66,13 @@ export function useAuth() {
         const fiveMinutes = 5 * 60 * 1000
         if (timeUntilExpiry < fiveMinutes) {
           try {
-            const refreshResponse = await apiClient.refreshToken({ refresh_token: refreshToken })
-            setToken(refreshResponse.access_token)
-            if (refreshResponse.refresh_token) {
-              setRefreshToken(refreshResponse.refresh_token)
-            }
-            // Update user_id if provided in response
-            if (refreshResponse.user?.id) {
-              setUserId(refreshResponse.user.id)
-            }
+            const accessToken = await apiClient.refreshAuthentication()
             console.log('Token refreshed proactively')
 
             // Reschedule next check with new token
             // Decode new token to get its expiration
             try {
-              const newPayload = JSON.parse(atob(refreshResponse.access_token.split('.')[1]))
+              const newPayload = JSON.parse(atob(accessToken.split('.')[1]))
               const newExp = newPayload.exp * 1000
               const newTimeUntilExpiry = newExp - Date.now()
               const checkIn = Math.max(newTimeUntilExpiry - fiveMinutes, 60000) // At least 1 minute
@@ -164,8 +168,7 @@ export function useAuth() {
         })
         navigate('/chat')
       } catch (error: any) {
-        const errorMessage =
-          error.response?.data?.detail || error.message || 'Login failed'
+        const errorMessage = loginErrorMessage(error)
         setState({
           isAuthenticated: false,
           loading: false,

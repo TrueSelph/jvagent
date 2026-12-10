@@ -38,6 +38,8 @@ import httpx
 from jvspatial.core import Node
 from jvspatial.core.annotations import attribute
 
+from jvagent.action.mcp.redirect_trust import origin_of
+
 logger = logging.getLogger(__name__)
 
 INTEGRAL_SERVER = "integral_core"
@@ -256,7 +258,7 @@ async def discover_authorization_server(
             "Cannot discover Integral OAuth endpoints: no MCP URL configured."
         )
 
-    async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
+    async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
         prm = await _get_json(client, f"{origin}/.well-known/oauth-protected-resource")
         as_issuer = ""
         if prm:
@@ -265,6 +267,10 @@ async def discover_authorization_server(
                 as_issuer = str(servers[0]).strip().rstrip("/")
 
         if as_issuer and as_issuer != origin:
+            if origin_of(as_issuer) != origin_of(origin):
+                raise IntegralOAuthServiceError(
+                    "Configure the external Integral OAuth issuer explicitly."
+                )
             meta = await _metadata_for_issuer(as_issuer, timeout=timeout)
             if meta.get("token_endpoint"):
                 return meta
@@ -273,7 +279,7 @@ async def discover_authorization_server(
             client, f"{origin}/.well-known/oauth-authorization-server"
         )
         if direct and direct.get("token_endpoint"):
-            return direct
+            return _validate_metadata(direct, origin)
 
     logger.warning(
         "Integral OAuth discovery docs unreachable at %s; "
@@ -284,17 +290,32 @@ async def discover_authorization_server(
     return fallback_metadata(origin)
 
 
+def _validate_metadata(meta: Dict[str, Any], issuer: str) -> Dict[str, Any]:
+    expected = origin_of(issuer)
+    for key in (
+        "issuer",
+        "token_endpoint",
+        "authorization_endpoint",
+        "registration_endpoint",
+    ):
+        if expected is None or origin_of(str(meta.get(key) or "")) != expected:
+            raise IntegralOAuthServiceError(
+                "Integral OAuth metadata must match the configured issuer origin."
+            )
+    return meta
+
+
 async def _metadata_for_issuer(
     issuer: str, *, timeout: float = DEFAULT_TIMEOUT
 ) -> Dict[str, Any]:
     """Fetch AS metadata for a known *issuer*, else synthesize it."""
     issuer = issuer.rstrip("/")
-    async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
+    async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
         meta = await _get_json(
             client, f"{issuer}/.well-known/oauth-authorization-server"
         )
     if meta and meta.get("token_endpoint"):
-        return meta
+        return _validate_metadata(meta, issuer)
     return fallback_metadata(issuer)
 
 
@@ -335,7 +356,7 @@ async def register_client(
         )
     if resp.status_code not in (200, 201):
         raise IntegralOAuthServiceError(
-            f"Dynamic client registration failed ({resp.status_code}): {resp.text}"
+            f"Dynamic client registration failed (HTTP {resp.status_code})"
         )
     data = resp.json()
     client_id = str((data or {}).get("client_id") or "").strip()
@@ -501,7 +522,7 @@ async def exchange_authorization_code(
         )
     if resp.status_code != 200:
         raise IntegralOAuthServiceError(
-            f"Integral token exchange failed ({resp.status_code}): {resp.text}"
+            f"Integral token exchange failed (HTTP {resp.status_code})"
         )
     tokens = resp.json()
     if not isinstance(tokens, dict) or not tokens.get("access_token"):
@@ -538,7 +559,7 @@ async def refresh_access_token(
         )
     if resp.status_code != 200:
         raise IntegralOAuthServiceError(
-            f"Integral token refresh failed ({resp.status_code}): {resp.text}"
+            f"Integral token refresh failed (HTTP {resp.status_code})"
         )
     tokens = resp.json()
     if not isinstance(tokens, dict) or not tokens.get("access_token"):
@@ -588,6 +609,48 @@ def normalize_token_payload(
         "account_alias": account_name,
         "expiry": expiry.isoformat(),
     }
+
+
+_IDENTITY_TIMEOUT = 8.0
+
+
+async def resolve_token_identity(
+    mcp_url: str,
+    access_token: str,
+    meta: Optional[Dict[str, Any]] = None,
+) -> Dict[str, str]:
+    """Resolve the Core account email behind an Integral MCP access token.
+
+    The MCPs panel labels a connection with the token's ``email``; without one
+    it falls back to the storage key (``integral``). Core accepts the MCP
+    access token on its own API, so read the identity back after the exchange.
+    Best-effort: a failure returns ``{}`` and never fails the connect.
+    """
+    token = (access_token or "").strip()
+    if not token:
+        return {}
+    base = _origin(mcp_url)
+    if not base:
+        return {}
+
+    try:
+        async with httpx.AsyncClient(
+            timeout=_IDENTITY_TIMEOUT, follow_redirects=False
+        ) as client:
+            resp = await client.get(
+                f"{base}/api/auth/me",
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            if resp.status_code != 200:
+                return {}
+            body = resp.json()
+    except Exception as exc:
+        logger.debug("Integral identity lookup failed: %s", exc)
+        return {}
+    user = body.get("user") if isinstance(body, dict) else None
+    user = user if isinstance(user, dict) else {}
+    email = str(user.get("email") or "").strip()
+    return {"email": email} if email else {}
 
 
 def payload_is_expired(payload: Optional[Dict[str, Any]]) -> bool:

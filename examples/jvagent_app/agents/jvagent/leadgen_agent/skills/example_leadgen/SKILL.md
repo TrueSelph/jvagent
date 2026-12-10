@@ -1,5 +1,6 @@
 ---
 name: example_leadgen
+native-name: example-leadgen
 description: >-
   Reference lead capture skill. Collects name, organization, contact info, and
   product interest. Demonstrates leadgen frontmatter, validators, hooks, and MCP sync.
@@ -47,9 +48,9 @@ leadgen:
       guidance: Brief description of their project or need
   gap_fill:
     batch: true
-    priority: [name, phone, email, organization]
   sync:
     mode: on_capture
+    storage_only: true
     min_fields: [name]
     require_any: [phone, email]
     # Any MCP server + tool — a flat file, spreadsheet, email, CRM, or DB.

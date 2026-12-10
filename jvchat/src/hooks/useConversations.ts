@@ -6,17 +6,27 @@ import {
   removeConversation,
   syncUserIdFromAccessToken,
   getEffectiveUserId,
+  getUserIdFromAccessToken,
+  saveConversations,
 } from '../utils/storage'
 import type { Conversation } from '../types/conversation'
+import { apiClient } from '../config/api'
+import { getJvagentUrl } from '../config/config'
 
 export function useConversations(agentId?: string) {
   const [conversations, setConversations] = useState<Conversation[]>([])
   const stableConversationsRef = useRef<Conversation[]>([])
+  const discoveryRequest = useRef<AbortController | null>(null)
+  const removedSessions = useRef(new Set<string>())
+  const caller = getUserIdFromAccessToken()
+  const server = getJvagentUrl()
+  const [nextCursor, setNextCursor] = useState<string | null>(null)
+  const [discovering, setDiscovering] = useState(false)
 
   // Function to refresh conversations from storage
   const refreshConversations = useCallback(() => {
     syncUserIdFromAccessToken()
-    const userId = getEffectiveUserId()
+    const userId = caller ?? getEffectiveUserId()
 
     if (!userId) {
       console.warn('No user_id available - cannot load conversations')
@@ -81,11 +91,59 @@ export function useConversations(agentId?: string) {
       // Return previous reference if nothing changed
       return prev
     })
-  }, [agentId])
+  }, [agentId, caller])
+
+  const discover = useCallback(async (cursor?: string) => {
+    if (!agentId || !caller || discoveryRequest.current) return
+    const request = new AbortController()
+    discoveryRequest.current = request
+    setDiscovering(true)
+    try {
+      const page = await apiClient.listMyConversations(agentId, request.signal, cursor)
+      if (
+        request.signal.aborted ||
+        caller !== getUserIdFromAccessToken() ||
+        server !== getJvagentUrl() ||
+        !Array.isArray(page.conversations)
+      ) return
+
+      const local: Conversation[] = getConversations(caller)
+      const known = new Set(local.map(conversation => conversation.session_id))
+      const discovered = page.conversations.filter(conversation =>
+        conversation?.agent_id === agentId &&
+        typeof conversation.session_id === 'string' &&
+        !!conversation.session_id &&
+        !known.has(conversation.session_id) &&
+        !removedSessions.current.has(conversation.session_id),
+      )
+      if (discovered.length) saveConversations([...local, ...discovered], caller)
+      setNextCursor(typeof page.next_cursor === 'string' ? page.next_cursor : null)
+      refreshConversations()
+    } catch {
+      // Older servers and temporary outages still support the local conversation index.
+    } finally {
+      if (discoveryRequest.current === request) {
+        discoveryRequest.current = null
+        setDiscovering(false)
+      }
+    }
+  }, [agentId, caller, server, refreshConversations])
 
   useEffect(() => {
+    removedSessions.current.clear()
     refreshConversations()
-  }, [agentId, refreshConversations])
+    setNextCursor(null)
+    setDiscovering(false)
+    void discover()
+    return () => {
+      discoveryRequest.current?.abort()
+      discoveryRequest.current = null
+    }
+  }, [discover, refreshConversations])
+
+  const loadOlder = useCallback(() => {
+    if (nextCursor) void discover(nextCursor)
+  }, [discover, nextCursor])
 
   const add = useCallback((conversation: Conversation) => {
     const userId = getEffectiveUserId()
@@ -203,6 +261,8 @@ export function useConversations(agentId?: string) {
       return updated
     })
 
+    removedSessions.current.add(sessionId)
+
     // Remove conversation from storage (synchronous, so UI is already updated)
     removeConversation(sessionId, userId)
 
@@ -215,6 +275,9 @@ export function useConversations(agentId?: string) {
     update,
     remove,
     refresh: refreshConversations,
+    hasOlder: nextCursor !== null,
+    discovering,
+    loadOlder,
   }
 }
 

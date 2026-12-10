@@ -35,6 +35,7 @@ from jvagent.action.parameters import (
     reply_core_parameters,
     response_parameters,
 )
+from jvagent.action.response.policy import egress_parameters as _reply_pool
 
 logger = logging.getLogger(__name__)
 
@@ -116,11 +117,16 @@ def compose_directive(content: str) -> str:
     return str(content or "").replace(DIRECTIVE_GUIDANCE_MARKER, "\n\n").strip()
 
 
-# Channel formatting (the "format" axis), keyed by normalized channel name. The
-# default channel (web) is deliberately absent → no directive → slim prompt;
-# only channels that genuinely need different markup carry one. Operators extend
-# or override per channel via the ``channel_formats`` descriptor attribute.
+# Channel formatting (the "format" axis), keyed by normalized channel name.
+# Operators extend or override per channel via ``channel_formats``. The default
+# channel is the web chat (jvchat/tschat): both render GFM, and neither enables
+# remark-breaks by default, so a single newline can collapse — use **bold** and
+# a blank line between parts.
 _PLAIN = "Plain text only — no markdown, headings, or bullet symbols."
+_WEB_COMPOSE_FORMAT = (
+    "Web chat markdown only: **bold**, *italic*, ~~strike~~ (sparingly); "
+    "blank line between parts (single line breaks collapse)."
+)
 CHANNEL_FORMATS: Dict[str, str] = {
     "voice": (
         "Plain speech only — no markdown, lists, or symbols. Keep it brief and "
@@ -136,24 +142,6 @@ CHANNEL_FORMATS: Dict[str, str] = {
     "linkedin": "Professional tone; light formatting; raw URLs.",
     "email": "Clear paragraphs; simple structure suitable for HTML rendering.",
 }
-
-
-def _reply_pool(interaction: Any) -> Optional[list]:
-    """Rules governing this reply: the interaction's pool, else the core."""
-    pool = getattr(interaction, "parameters", None) if interaction is not None else None
-    try:
-        listed = list(pool) if pool else []
-    except TypeError:  # not iterable — treat as absent, not as "no rules"
-        listed = []
-    if not listed:
-        return None  # no pool: vet_egress falls back to the framework core
-    # The interaction pool is ORCHESTRATION-scoped by construction, so on its own
-    # it contains no response rules at all — and vet_egress, which filters to
-    # response scope, would then scrub nothing. Union the response core in, or
-    # egress governance silently switches off for exactly those turns that
-    # accumulated parameters. An operator override already in the pool still
-    # wins: resolve_parameters ranks agent tier above the core default.
-    return listed + reply_core_parameters()
 
 
 class ReplyAction(Action):
@@ -209,13 +197,15 @@ class ReplyAction(Action):
         ),
     )
 
-    def get_channel_format(self, channel: str) -> str:
+    def get_channel_format(self, channel: str, *, composing: bool = False) -> str:
         """The format directive for ``channel`` — descriptor override, else the
         built-in default, else '' (the default channel is slim)."""
         from jvagent.core.channel import normalize_channel
 
         key = normalize_channel(channel or "default")
         override = (self.channel_formats or {}).get(key)
+        if composing and key == "default":
+            return (override if override is not None else _WEB_COMPOSE_FORMAT).strip()
         return (override or CHANNEL_FORMATS.get(key, "")).strip()
 
     async def _conversation_history(
@@ -350,6 +340,8 @@ class ReplyAction(Action):
         visitor: Optional[Any],
         streaming: bool = False,
         transient: bool = False,
+        message_id: Optional[str] = None,
+        metadata: Optional[Dict[str, Any]] = None,
     ) -> bool:
         """Persist and/or publish ``content`` (ported from PersonaAction).
 
@@ -366,12 +358,25 @@ class ReplyAction(Action):
         """
         if not content:
             return False
+        from jvagent.action.interact.session_token import is_web_channel
+
+        channel = (
+            getattr(visitor, "channel", None)
+            or getattr(interaction, "channel", None)
+            or "default"
+        )
+        require_adapter_ack = (
+            message_id is not None
+            and (metadata or {}).get("native_local_only") is not True
+        )
         response_bus = getattr(visitor, "response_bus", None) if visitor else None
         has_bus = bool(
             response_bus and visitor and getattr(visitor, "session_id", None)
         )
 
         if not has_bus:
+            if require_adapter_ack and not is_web_channel(channel):
+                return False
             if transient or interaction is None:
                 return True
             # No bus means THIS is the egress — the text goes straight into
@@ -393,29 +398,59 @@ class ReplyAction(Action):
         if streaming:
             return True  # model already streamed via the bus
 
-        channel = getattr(visitor, "channel", "default") or "default"
         visitor_data = getattr(visitor, "data", None) or {} if visitor else {}
-        await response_bus.publish(
-            session_id=visitor.session_id,
-            content=content,
-            channel=channel,
-            stream=False,
-            metadata=dict(visitor_data),
-            interaction_id=getattr(interaction, "id", None),
-            interaction=interaction,
-            user_id=getattr(interaction, "user_id", None),
-            streaming_complete=True,
-            transient=transient,
-        )
-        return True
+        if getattr(visitor, "_native_execution", False):
+            # Native output metadata is explicit server policy. Forwarding
+            # request data would expose channel adapters' raw-send escape hatches.
+            visitor_data = {}
+        publish_options: Dict[str, Any] = {
+            "session_id": visitor.session_id,
+            "content": content,
+            "channel": channel,
+            "stream": False,
+            "metadata": {**dict(visitor_data), **(metadata or {})},
+            "interaction_id": getattr(interaction, "id", None),
+            "interaction": interaction,
+            "user_id": getattr(interaction, "user_id", None),
+            "streaming_complete": True,
+            "transient": transient,
+        }
+        if message_id is not None:
+            publish_options["message_id"] = message_id
+            publish_options["require_adapter_ack"] = require_adapter_ack
+        from jvagent.tooling.context import bind_dispatch_context
+
+        with bind_dispatch_context(visitor):
+            message = await response_bus.publish(
+                **publish_options,
+            )
+        # ResponseBus returns an empty-content envelope when it suppresses a
+        # duplicate or a fail-fast channel filter rejects the message. Do not
+        # report those outcomes as confirmed delivery to pilot TaskStore callers.
+        return bool(getattr(message, "content", ""))
 
     async def publish(
-        self, content: str, visitor: Optional[Any] = None, *, transient: bool = False
+        self,
+        content: str,
+        visitor: Optional[Any] = None,
+        *,
+        transient: bool = False,
+        message_id: Optional[str] = None,
+        metadata: Optional[Dict[str, Any]] = None,
     ) -> bool:
         """Egress primitive — publish literal ``content`` to the user."""
         interaction = getattr(visitor, "interaction", None)
+        options: Dict[str, Any] = {"transient": transient}
+        if message_id is not None:
+            options["message_id"] = message_id
+        if metadata is not None:
+            options["metadata"] = metadata
         return await self._pipe_response(
-            content, interaction, visitor, streaming=False, transient=transient
+            content,
+            interaction,
+            visitor,
+            streaming=False,
+            **options,
         )
 
     # ------------------------------------------------------------------
@@ -525,6 +560,20 @@ class ReplyAction(Action):
         here (so it lands in ``interaction.directives``) and composed *with* the
         others — never overridden. Both egress tools (reply/respond) funnel here.
         """
+        from jvspatial.api.exceptions import ValidationError
+
+        from jvagent.core.execution_owner import uses_native_harness
+
+        agent = await self.get_agent() if self.agent_id else None
+        if self.agent_id and agent is None:
+            raise ValidationError("Reply execution owner could not be verified")
+        if getattr(visitor, "_native_execution", False) is True or (
+            agent is not None and await uses_native_harness(agent)
+        ):
+            raise ValidationError(
+                "Native reply composition belongs to the harness; publish completed text through ReplyAction"
+            )
+
         interaction = interaction or getattr(visitor, "interaction", None)
         original_text = (text or "").strip()
         base = original_text
@@ -607,7 +656,9 @@ class ReplyAction(Action):
             )
         channel = getattr(visitor, "channel", "default") or "default"
         format_text = (
-            self.get_channel_format(channel) if self.apply_channel_format else ""
+            self.get_channel_format(channel, composing=True)
+            if self.apply_channel_format
+            else ""
         )
 
         model_action = await self._compose_model_action()
@@ -696,17 +747,11 @@ class ReplyAction(Action):
                                 exc_info=True,
                             )
                     return ""
-            # Slim fallback: the identity-shaped compose failed, but the user
-            # still needs a reply — deliver the best plain text we have rather
-            # than going silent. Prefer the original message (now framed as a
-            # relay directive, so `content` may be the user's utterance), then
-            # any queued directive text.
-            fallback = (
-                original_text
-                or (content or "").strip()
-                or self._collect_directive_text(directives, interaction)
-            )
-            fallback = fallback or "Sorry — I hit a problem composing that reply."
+            # Do not publish compose inputs as a fallback. `content` can contain
+            # the user's utterance and internal directive reminders; queued
+            # directives can contain private workflow instructions. A neutral
+            # bounded failure is safer than relaying any prompt material.
+            fallback = "I couldn't complete that reply just now. Please try again."
             try:
                 await self.publish(fallback, visitor, transient=transient)
             except Exception:
@@ -796,18 +841,24 @@ class ReplyAction(Action):
     def _compose_parameters_text(
         self, parameters: Optional[List[Any]], interaction: Any
     ) -> str:
-        """The response-parameter set rendered for a compose: this action's native
-        response core (the baseline) merged with explicit + interaction-pooled
-        params, filtered to response scope and de-duplicated.
+        """The response-parameter set rendered for a compose: the framework
+        response core (always, when ``apply_reply_rules``) merged with this
+        action's ``parameters``, explicit + interaction-pooled params, filtered
+        to response scope and de-duplicated.
 
-        The Orchestrator pools every action's response params onto the
-        interaction; this action's own native core is added too (so a standalone
-        reply, with no orchestrator accumulation, is still hardened). Only
-        ``response``-scoped rules render here — orchestration params stay in the
-        loop prompt.
+        Always unioning ``reply_core_parameters()`` mirrors ``_reply_pool`` /
+        the orchestrator ``_parameter_pool``: an agent.yaml that replaces
+        ``ReplyAction.parameters`` with a custom list must not drop identity,
+        hand-off, closers, or grounding from the compose prompt. Keyed
+        operator rules still win via ``resolve_parameters``; inviolable core
+        cannot be weakened. Only ``response``-scoped rules render here —
+        orchestration params stay in the loop prompt.
         """
         merged: List[Any] = []
         if self.apply_reply_rules:
+            # Framework baseline first — not ``self.parameters`` alone — so a
+            # YAML replacement of the attribute cannot wipe core RESPONSE RULES.
+            merged.extend(reply_core_parameters())
             merged.extend(self.parameters or [])
         if parameters:
             merged.extend(parameters)

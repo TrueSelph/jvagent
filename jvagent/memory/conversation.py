@@ -4,11 +4,14 @@ import logging
 import os
 import secrets
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
+from typing import TYPE_CHECKING, Any, Dict, List, Literal, Optional, Union
 
 from jvspatial.core import Node
 from jvspatial.core.annotations import attribute, compound_index
 from jvspatial.core.mixins import DeferredSaveMixin
+from pydantic import PrivateAttr
+
+from jvagent.memory.native_fence import NativeFencedSaveMixin
 
 if TYPE_CHECKING:
     from jvagent.memory.interaction import Interaction
@@ -43,6 +46,22 @@ def _cap_event_entries(events: Any, max_event_length: Optional[int]) -> Any:
     return capped
 
 
+def _events_for_history(events: Any, *, hide_correlation: bool = True) -> Any:
+    """Return events for LLM/history replay, optionally dropping harness lines.
+
+    Harness correlation (``action_name == \"harness\"``) is persisted for debug
+    but is not needed in model context. Default ``hide_correlation=True`` omits
+    those entries; set ``hide_correlation=False`` to keep them.
+    """
+    if not hide_correlation or not isinstance(events, list):
+        return events
+    return [
+        event
+        for event in events
+        if not (isinstance(event, dict) and event.get("action_name") == "harness")
+    ]
+
+
 # Compound field names are model fields (``session_id``); jvspatial maps them to
 # ``context.<name>`` in MongoDB. A ``context.`` prefix on the model field becomes
 # ``context.context.*``.
@@ -63,7 +82,7 @@ def _cap_event_entries(events: Any, max_event_length: Optional[int]) -> Any:
     [("tasks.status", 1), ("tasks.created_at", 1)],
     name="task_status_created",
 )
-class Conversation(DeferredSaveMixin, Node):
+class Conversation(DeferredSaveMixin, NativeFencedSaveMixin, Node):
     """Session-based conversation. session_id can be set or auto-generated.
 
     The Conversation node represents a conversation session belonging to a User.
@@ -87,12 +106,19 @@ class Conversation(DeferredSaveMixin, Node):
         created_at: Timestamp of conversation creation
         last_interaction_at: Timestamp of last interaction
         interaction_count: Number of interactions in this conversation
+        native_spend: Native Harness spend counters and replay tokens
         interaction_limit: Maximum number of interactions to keep (0 = disabled, no pruning)
         context: Conversation context dictionary for storing state
     """
 
+    _native_fenced: bool = PrivateAttr(default=False)
+
     session_id: str = attribute(default="", description="Session identifier")
     user_id: str = attribute(indexed=True, default="", description="Owning user ID")
+    public_identity_kind: Literal["unbound", "bearer", "anonymous"] = attribute(
+        default="unbound",
+        description="Server-established public ownership; legacy sessions require owner proof",
+    )
     status: str = attribute(
         indexed=True,
         default="active",
@@ -107,6 +133,25 @@ class Conversation(DeferredSaveMixin, Node):
         default=None, description="Timestamp of last interaction"
     )
     interaction_count: int = attribute(default=0, description="Number of interactions")
+    native_spend: Dict[str, Any] = attribute(
+        default_factory=dict,
+        description="Official Harness spend counters and replay tokens",
+    )
+    native_script_policy: Dict[str, Any] = attribute(
+        default_factory=dict,
+        protected=True,
+        description="Immutable host policy for a conversation's SDK script workspace.",
+    )
+    native_plan: Dict[str, Any] = attribute(
+        default_factory=dict,
+        protected=True,
+        description="Caller-scoped official Harness Planning state",
+    )
+    native_history_import: Dict[str, Any] = attribute(
+        default_factory=dict,
+        protected=True,
+        description="Operator-approved immutable historical text and spend-import receipt",
+    )
     interaction_limit: int = attribute(
         default=0,
         description="Maximum number of interactions to keep (0 = disabled, no pruning)",
@@ -338,23 +383,22 @@ class Conversation(DeferredSaveMixin, Node):
     ) -> "Interaction":
         from jvagent.memory.interaction import Interaction
 
-        fresh = await Conversation.get(self.id)
-        if fresh is not None:
-            self.interaction_count = fresh.interaction_count
-            self.last_interaction_id = fresh.last_interaction_id
-            self.last_interaction_at = fresh.last_interaction_at
-            self.interaction_limit = fresh.interaction_limit
-
         if interaction is None and utterance is None:
             raise ValueError("Must provide either interaction or utterance")
 
-        if self.id:
-            fresh = await Conversation.get(self.id)
-            if fresh is not None:
-                self.interaction_count = fresh.interaction_count
-                self.last_interaction_id = fresh.last_interaction_id
-                self.interaction_limit = fresh.interaction_limit
-                self.last_interaction_at = fresh.last_interaction_at
+        # get() can return the object cached before this request acquired the
+        # lock. find() reads persisted state through jvspatial's public API.
+        rows = await Conversation.find({"id": self.id})
+        if len(rows) != 1:
+            raise ValueError("Conversation disappeared before interaction admission")
+        fresh = rows[0]
+        self.interaction_count = fresh.interaction_count
+        self.last_interaction_id = fresh.last_interaction_id
+        self.last_interaction_at = fresh.last_interaction_at
+        self.native_spend = fresh.native_spend
+        object.__setattr__(self, "native_plan", fresh.native_plan)
+        object.__setattr__(self, "native_script_policy", fresh.native_script_policy)
+        object.__setattr__(self, "native_history_import", fresh.native_history_import)
 
         from jvagent.core.app import App
 
@@ -396,6 +440,9 @@ class Conversation(DeferredSaveMixin, Node):
         # AUDIT-memory HIGH-10: a single save() covers all the field
         # changes above instead of two back-to-back writes.
         await self.save()
+        # Chain admission is committed before releasing the conversation lock.
+        # A later endpoint flush must never write this turn's stale counters.
+        await self.flush()
 
         if (
             self.interaction_limit > 0
@@ -783,6 +830,7 @@ class Conversation(DeferredSaveMixin, Node):
         with_response: bool = True,
         with_interpretation: bool = False,
         with_event: bool = False,
+        hide_correlation: bool = True,
         with_posture: bool = False,
         max_statement_length: Optional[int] = None,
         max_event_length: Optional[int] = None,
@@ -798,6 +846,9 @@ class Conversation(DeferredSaveMixin, Node):
             with_response: If True, include AI responses as assistant messages
             with_interpretation: If True, include interpretations as system messages
             with_event: If True, include events as system messages
+            hide_correlation: When ``with_event`` is true, omit harness
+                correlation events (``action_name == \"harness\"`` / ``corr-*``).
+                Default True; set False to include them with other events.
             with_posture: If True, prepend SUPPRESS/DEFER system messages when response_posture is set
             max_statement_length: Optional maximum length for utterance and response strings.
                 If provided and content exceeds this length, it will be truncated with "..." appended.
@@ -898,7 +949,9 @@ class Conversation(DeferredSaveMixin, Node):
             # Events ignore ``max_statement_length`` by contract; they honour the
             # explicit ``max_event_length`` cap when the caller sets one.
             if with_event and interaction.events:
-                for event in interaction.events:
+                for event in _events_for_history(
+                    interaction.events, hide_correlation=hide_correlation
+                ):
                     # Extract content from event dict structure
                     if isinstance(event, dict):
                         event_str = event.get("content", str(event))
@@ -924,6 +977,7 @@ class Conversation(DeferredSaveMixin, Node):
         with_response: bool = True,
         with_interpretation: bool = False,
         with_event: bool = False,
+        hide_correlation: bool = True,
         with_posture: bool = False,
         formatted: bool = True,
         max_statement_length: Optional[int] = None,
@@ -944,6 +998,8 @@ class Conversation(DeferredSaveMixin, Node):
             with_response: If True, include AI responses (default: True)
             with_interpretation: If True, include interpretations (default: False)
             with_event: If True, include events (default: False)
+            hide_correlation: When ``with_event`` is true, omit harness correlation
+                events (``action_name == \"harness\"`` / ``corr-*``). Default True.
             with_posture: If True, include response_posture (SUPPRESS/DEFER) as system messages
             formatted: If True, format as role/content pairs for language models.
                 If False, return raw format with metadata. Default: True.
@@ -1000,6 +1056,7 @@ class Conversation(DeferredSaveMixin, Node):
                 with_response=with_response,
                 with_interpretation=with_interpretation,
                 with_event=with_event,
+                hide_correlation=hide_correlation,
                 with_posture=with_posture,
                 max_statement_length=max_statement_length,
                 max_event_length=max_event_length,
@@ -1041,7 +1098,11 @@ class Conversation(DeferredSaveMixin, Node):
                     # Events ignore ``max_statement_length`` by contract; they
                     # honour ``max_event_length`` when the caller sets one.
                     entry["events"] = _cap_event_entries(
-                        interaction.events, max_event_length
+                        _events_for_history(
+                            interaction.events,
+                            hide_correlation=hide_correlation,
+                        ),
+                        max_event_length,
                     )
 
                 if with_posture and getattr(interaction, "response_posture", None):
